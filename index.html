@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Agenda PT" />
+  <title>Agenda PT - Gestione Lezioni Personal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    input, textarea {
+      user-select: text;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      overscroll-behavior-y: contain;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    .client-chip {
+      touch-action: none;
+      cursor: grab;
+      transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    }
+    .client-chip:active {
+      cursor: grabbing;
+    }
+    .drop-target-active {
+      outline: 2px dashed #38bdf8 !important;
+      outline-offset: -2px;
+      background-color: rgba(56, 189, 248, 0.15) !important;
+    }
+    #drag-ghost {
+      position: fixed;
+      pointer-events: none;
+      z-index: 9999;
+      transform: translate(-50%, -50%) scale(1.08);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col max-w-4xl mx-auto bg-slate-900 text-slate-100">
+
+  <!-- Header -->
+  <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 py-2.5 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2">
+      <div class="w-8 h-8 rounded-xl bg-sky-500 flex items-center justify-center font-bold text-slate-950 text-sm shadow">
+        PT
+      </div>
+      <div>
+        <h1 class="text-base font-bold leading-tight tracking-tight">Agenda PT</h1>
+        <p id="week-range-label" class="text-[11px] text-slate-400">Settimana corrente</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5">
+      <button onclick="changeWeek(-1)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 text-xs font-semibold border border-slate-700" title="Settimana precedente">
+        ◀
+      </button>
+      <button onclick="goToday()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 text-xs font-semibold border border-slate-700">
+        Oggi
+      </button>
+      <button onclick="changeWeek(1)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 text-xs font-semibold border border-slate-700" title="Settimana successiva">
+        ▶
+      </button>
+      <button onclick="toggleViewMode()" id="view-toggle-btn" class="ml-1 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 active:scale-95 text-xs font-semibold text-white shadow">
+        Vista Sett.
+      </button>
+      <button onclick="openSlotsModal()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 text-xs font-semibold border border-slate-700 text-sky-300" title="Gestisci Orari">
+        ⏰
+      </button>
+      <button onclick="openSyncModal()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 text-xs font-semibold border border-slate-700 text-amber-300" title="Sync / Backup iCloud">
+        ☁️
+      </button>
+    </div>
+  </header>
+
+  <!-- Day Selector Bar (Lun - Ven) -->
+  <div id="day-tabs-bar" class="grid grid-cols-5 gap-1.5 px-3 py-2 bg-slate-900 border-b border-slate-800">
+    <!-- Populated by JS -->
+  </div>
+
+  <!-- Quick Actions Bar -->
+  <div class="px-3 py-1.5 bg-slate-950/60 border-b border-slate-800/80 flex items-center justify-between gap-2 text-[11px]">
+    <div class="flex items-center gap-2 overflow-x-auto no-scrollbar">
+      <span class="flex items-center gap-1 text-emerald-400 font-medium whitespace-nowrap">
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span> Fatta
+      </span>
+      <span class="flex items-center gap-1 text-rose-400 font-medium whitespace-nowrap">
+        <span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span> Scaduto
+      </span>
+      <span class="flex items-center gap-1 text-amber-300 font-medium whitespace-nowrap">
+        <span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span> Nuovo
+      </span>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button onclick="openSlotsModal()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 font-medium">
+        Orari
+      </button>
+      <button onclick="copyPrevWeek()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 font-medium">
+        Copia sett. prec.
+      </button>
+      <button onclick="exportWhatsApp()" class="px-2 py-1 rounded bg-emerald-900/60 hover:bg-emerald-800/60 text-emerald-300 border border-emerald-700/60 font-medium">
+        Riepilogo WA
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Workspace: Left Client Roster + Right Schedule Slots -->
+  <main class="flex-1 flex overflow-hidden">
+
+    <!-- Left Sidebar: Client Roster -->
+    <aside class="w-32 sm:w-44 shrink-0 bg-slate-950/80 border-r border-slate-800 flex flex-col p-2 gap-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Clienti PT</span>
+        <button onclick="toggleEditClients()" id="edit-clients-btn" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700">
+          Modifica
+        </button>
+      </div>
+
+      <button onclick="promptAddClient()" class="w-full py-1.5 px-2 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-300 text-xs font-semibold flex items-center justify-center gap-1 active:scale-95">
+        <span>+ Aggiungi</span>
+      </button>
+
+      <p class="text-[10px] text-slate-500 leading-tight">
+        Trascina un nome sull'orario oppure toccalo e tocca lo slot.
+      </p>
+
+      <div id="clients-list" class="flex-1 overflow-y-auto space-y-1.5 pr-0.5 no-scrollbar">
+        <!-- Client chips rendered here -->
+      </div>
+
+      <div id="selected-client-banner" class="hidden p-1.5 rounded-lg bg-sky-500/20 border border-sky-400/50 text-[10px] text-sky-200 text-center">
+        Selezionato: <strong id="selected-client-name"></strong><br/>
+        <span class="text-sky-300/80">Tocca uno slot orario</span>
+      </div>
+    </aside>
+
+    <!-- Right Content: Daily or Weekly Slots -->
+    <section id="schedule-container" class="flex-1 overflow-y-auto p-2.5 sm:p-4 space-y-2.5">
+      <!-- Slots rendered here -->
+    </section>
+
+  </main>
+
+  <!-- Slots Management Modal -->
+  <div id="slots-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-4 space-y-3 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+        <h2 class="text-sm font-bold text-white flex items-center gap-1.5">⏰ Fasce Orarie Predefinite</h2>
+        <button onclick="closeSlotsModal()" class="text-slate-400 hover:text-white text-lg leading-none px-1">&times;</button>
+      </div>
+      <p class="text-xs text-slate-300 leading-relaxed">
+        Aggiungi un nuovo orario (es. <code>8:30</code> o <code>19:00</code>) oppure rimuovi quelli che non ti servono.
+      </p>
+      <div class="flex gap-2">
+        <input id="new-slot-input" type="text" placeholder="Es. 8:30 o 19:00"
+          class="flex-1 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-400" />
+        <button onclick="addTimeSlot()" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shadow shrink-0">
+          + Aggiungi
+        </button>
+      </div>
+      <div id="slots-manager-list" class="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+        <!-- Populated by JS -->
+      </div>
+      <div class="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+        <button onclick="resetDefaultTimeSlots()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px] font-semibold">
+          Ripristina default
+        </button>
+        <button onclick="closeSlotsModal()" class="px-4 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold">
+          Fatto
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sync & Backup Modal -->
+  <div id="sync-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-4 space-y-3 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+        <h2 class="text-sm font-bold text-white flex items-center gap-1.5">☁️ Sincronizza Mac ↔ iPhone</h2>
+        <button onclick="closeSyncModal()" class="text-slate-400 hover:text-white text-lg leading-none px-1">&times;</button>
+      </div>
+      <p class="text-xs text-slate-300 leading-relaxed">
+        Per allineare i dati tra Mac e iPhone tramite <strong>iCloud Drive</strong>:
+      </p>
+      <ol class="text-xs text-slate-400 list-decimal pl-4 space-y-1">
+        <li>Premi <strong>Esporta Dati</strong> e salva il file <code>agenda-pt-dati.json</code> nella cartella iCloud Drive.</li>
+        <li>Sull'altro dispositivo premi <strong>Importa Dati</strong> e seleziona quel file.</li>
+      </ol>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button onclick="exportDataFile()" class="py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shadow">
+          ⬇️ Esporta Dati
+        </button>
+        <label class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow text-center cursor-pointer">
+          ⬆️ Importa Dati
+          <input type="file" accept=".json,application/json" onchange="importDataFile(event)" class="hidden" />
+        </label>
+      </div>
+      <div class="pt-2 border-t border-slate-800">
+        <p class="text-[11px] text-slate-400">
+          <strong>App su iPhone:</strong> apri <code>agenda-pt.html</code> in Safari → tocca <strong>Condividi</strong> → <strong>Aggiungi a schermata Home</strong>.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_TIME_SLOTS = ["6:30", "7:30", "15:00", "16:00", "17:00", "18:00"];
+    const DAY_NAMES = ["Lun", "Mar", "Mer", "Gio", "Ven"];
+    const FULL_DAY_NAMES = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì"];
+    const DEFAULT_CLIENTS = [];
+
+    const STORAGE_KEY_DATA = "agenda_pt_schedule_v2";
+    const STORAGE_KEY_CLIENTS = "agenda_pt_clients_v4_empty";
+    const STORAGE_KEY_SLOTS = "agenda_pt_slots_v1";
+
+    function safeLoad(key, fallback) {
+      try {
+        const raw = window.localStorage ? window.localStorage.getItem(key) : null;
+        return raw ? JSON.parse(raw) : fallback;
+      } catch (e) {
+        return fallback;
+      }
+    }
+
+    function safeSave(key, value) {
+      try {
+        if (window.localStorage) {
+          window.localStorage.setItem(key, JSON.stringify(value));
+        }
+      } catch (e) {
+        // Ignore storage quota or sandbox errors
+      }
+    }
+
+    let scheduleData = safeLoad(STORAGE_KEY_DATA, {});
+    if (!scheduleData || typeof scheduleData !== "object") scheduleData = {};
+
+    let clientsList = safeLoad(STORAGE_KEY_CLIENTS, null);
+    if (!clientsList || !Array.isArray(clientsList)) {
+      clientsList = [...DEFAULT_CLIENTS];
+      safeSave(STORAGE_KEY_CLIENTS, clientsList);
+    }
+
+    let timeSlots = safeLoad(STORAGE_KEY_SLOTS, null);
+    if (!Array.isArray(timeSlots) || timeSlots.length === 0) {
+      timeSlots = [...DEFAULT_TIME_SLOTS];
+      safeSave(STORAGE_KEY_SLOTS, timeSlots);
+    }
+
+    let currentMonday = getMonday(new Date());
+    let selectedDayIndex = getInitialDayIndex(new Date());
+    let viewMode = "day";
+    let editClientsMode = false;
+    let selectedClientForTap = null;
+
+    function getMonday(date) {
+      const d = new Date(date);
+      d.setHours(12, 0, 0, 0);
+      const day = d.getDay();
+      const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+      d.setDate(diff);
+      return d;
+    }
+
+    function getInitialDayIndex(date) {
+      const day = date.getDay();
+      if (day >= 1 && day <= 5) return day - 1;
+      return 0;
+    }
+
+    function formatDateKey(date) {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, "0");
+      const d = String(date.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+
+    function getWeekDates(monday) {
+      const dates = [];
+      for (let i = 0; i < 5; i++) {
+        const d = new Date(monday);
+        d.setDate(monday.getDate() + i);
+        dates.push(d);
+      }
+      return dates;
+    }
+
+    function saveAll() {
+      safeSave(STORAGE_KEY_DATA, scheduleData);
+      safeSave(STORAGE_KEY_CLIENTS, clientsList);
+      safeSave(STORAGE_KEY_SLOTS, timeSlots);
+    }
+
+    function parseMinutes(slotStr) {
+      const parts = String(slotStr || "").trim().split(":");
+      if (parts.length !== 2) return 9999;
+      const h = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10);
+      if (Number.isNaN(h) || Number.isNaN(m)) return 9999;
+      return h * 60 + m;
+    }
+
+    function normalizeSlotFormat(raw) {
+      const cleaned = String(raw || "").trim().replace(".", ":");
+      const match = cleaned.match(/^(\d{1,2}):(\d{2})$/);
+      if (!match) return null;
+      const h = parseInt(match[1], 10);
+      const m = parseInt(match[2], 10);
+      if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+      return `${h}:${String(m).padStart(2, "0")}`;
+    }
+
+    function openSlotsModal() {
+      renderSlotsManager();
+      document.getElementById("slots-modal").classList.remove("hidden");
+      const input = document.getElementById("new-slot-input");
+      if (input) setTimeout(() => input.focus(), 50);
+    }
+
+    function closeSlotsModal() {
+      document.getElementById("slots-modal").classList.add("hidden");
+    }
+
+    function addTimeSlot() {
+      const input = document.getElementById("new-slot-input");
+      if (!input) return;
+      const normalized = normalizeSlotFormat(input.value);
+      if (!normalized) {
+        alert("Inserisci un orario valido nel formato HH:MM (es. 8:30 o 19:00).");
+        return;
+      }
+      if (timeSlots.includes(normalized)) {
+        alert("Questa fascia oraria è già presente.");
+        return;
+      }
+      timeSlots.push(normalized);
+      timeSlots.sort((a, b) => parseMinutes(a) - parseMinutes(b));
+      input.value = "";
+      saveAll();
+      renderSlotsManager();
+      render();
+    }
+
+    function removeTimeSlot(slotToRemove) {
+      if (timeSlots.length <= 1) {
+        alert("Deve restare almeno una fascia oraria.");
+        return;
+      }
+      if (confirm(`Vuoi rimuovere la fascia oraria ${slotToRemove}?`)) {
+        timeSlots = timeSlots.filter(s => s !== slotToRemove);
+        saveAll();
+        renderSlotsManager();
+        render();
+      }
+    }
+
+    function resetDefaultTimeSlots() {
+      if (confirm("Vuoi ripristinare le fasce orarie predefinite (6:30, 7:30, 15:00, 16:00, 17:00, 18:00)?")) {
+        timeSlots = [...DEFAULT_TIME_SLOTS];
+        saveAll();
+        renderSlotsManager();
+        render();
+      }
+    }
+
+    function renderSlotsManager() {
+      const list = document.getElementById("slots-manager-list");
+      if (!list) return;
+      list.innerHTML = "";
+      timeSlots.forEach(slot => {
+        const row = document.createElement("div");
+        row.className = "flex items-center justify-between px-3 py-2 rounded-xl bg-slate-800/90 border border-slate-700 text-xs";
+        row.innerHTML = `
+          <span class="font-mono font-bold text-sky-300 text-sm">${slot}</span>
+          <button onclick="removeTimeSlot('${slot}')" class="px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 font-semibold transition">
+            Rimuovi
+          </button>
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    function changeWeek(offset) {
+      currentMonday.setDate(currentMonday.getDate() + offset * 7);
+      render();
+    }
+
+    function goToday() {
+      const now = new Date();
+      currentMonday = getMonday(now);
+      selectedDayIndex = getInitialDayIndex(now);
+      render();
+    }
+
+    function toggleViewMode() {
+      viewMode = viewMode === "day" ? "week" : "day";
+      document.getElementById("view-toggle-btn").textContent = viewMode === "day" ? "Vista Sett." : "Vista Giorno";
+      render();
+    }
+
+    function selectDay(idx) {
+      selectedDayIndex = idx;
+      if (viewMode === "week") {
+        viewMode = "day";
+        document.getElementById("view-toggle-btn").textContent = "Vista Sett.";
+      }
+      render();
+    }
+
+    function toggleEditClients() {
+      editClientsMode = !editClientsMode;
+      const btn = document.getElementById("edit-clients-btn");
+      btn.textContent = editClientsMode ? "Fine" : "Modifica";
+      btn.className = editClientsMode
+        ? "text-[10px] px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-bold"
+        : "text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700";
+      renderClients();
+    }
+
+    function promptAddClient() {
+      const name = prompt("Inserisci il nome del nuovo cliente PT:");
+      if (name && name.trim()) {
+        const clean = name.trim();
+        if (!clientsList.includes(clean)) {
+          clientsList.push(clean);
+          saveAll();
+          renderClients();
+        } else {
+          alert("Questo nome è già presente in rubrica.");
+        }
+      }
+    }
+
+    function removeClient(name, e) {
+      e.stopPropagation();
+      if (confirm(`Vuoi rimuovere "${name}" dall'elenco clienti?`)) {
+        clientsList = clientsList.filter(c => c !== name);
+        if (selectedClientForTap === name) selectedClientForTap = null;
+        saveAll();
+        renderClients();
+      }
+    }
+
+    function toggleSelectClientForTap(name) {
+      if (editClientsMode) return;
+      selectedClientForTap = selectedClientForTap === name ? null : name;
+      renderClients();
+    }
+
+    function assignClientToSlot(dateKey, timeSlot, clientName) {
+      if (!scheduleData[dateKey]) scheduleData[dateKey] = {};
+      const existing = scheduleData[dateKey][timeSlot] || { name: "", status: "none" };
+      scheduleData[dateKey][timeSlot] = {
+        name: clientName,
+        status: existing.status || "none"
+      };
+      selectedClientForTap = null;
+      saveAll();
+      render();
+    }
+
+    function clearSlot(dateKey, timeSlot) {
+      if (scheduleData[dateKey] && scheduleData[dateKey][timeSlot]) {
+        delete scheduleData[dateKey][timeSlot];
+        saveAll();
+        render();
+      }
+    }
+
+    function setSlotStatus(dateKey, timeSlot, status) {
+      if (!scheduleData[dateKey]) scheduleData[dateKey] = {};
+      const existing = scheduleData[dateKey][timeSlot] || { name: "", status: "none" };
+      scheduleData[dateKey][timeSlot] = {
+        name: existing.name || "",
+        status: status
+      };
+      saveAll();
+      render();
+    }
+
+    function handleSlotClick(dateKey, timeSlot) {
+      if (selectedClientForTap) {
+        assignClientToSlot(dateKey, timeSlot, selectedClientForTap);
+      }
+    }
+
+    function copyPrevWeek() {
+      const prevMonday = new Date(currentMonday);
+      prevMonday.setDate(prevMonday.getDate() - 7);
+      const prevDates = getWeekDates(prevMonday);
+      const currDates = getWeekDates(currentMonday);
+
+      let copiedCount = 0;
+      for (let i = 0; i < 5; i++) {
+        const prevKey = formatDateKey(prevDates[i]);
+        const currKey = formatDateKey(currDates[i]);
+        if (scheduleData[prevKey]) {
+          if (!scheduleData[currKey]) scheduleData[currKey] = {};
+          for (const slot of timeSlots) {
+            if (scheduleData[prevKey][slot] && scheduleData[prevKey][slot].name) {
+              scheduleData[currKey][slot] = {
+                name: scheduleData[prevKey][slot].name,
+                status: "none"
+              };
+              copiedCount++;
+            }
+          }
+        }
+      }
+      if (copiedCount === 0) {
+        alert("Nessun appuntamento trovato nella settimana precedente da copiare.");
+      } else {
+        saveAll();
+        render();
+      }
+    }
+
+    function exportWhatsApp() {
+      const weekDates = getWeekDates(currentMonday);
+      const d = weekDates[selectedDayIndex];
+      const dateKey = formatDateKey(d);
+      const dayLabel = `${FULL_DAY_NAMES[selectedDayIndex]} ${d.getDate()}/${d.getMonth() + 1}`;
+      let lines = [`📅 *Agenda PT - ${dayLabel}*`];
+      timeSlots.forEach(slot => {
+        const entry = (scheduleData[dateKey] && scheduleData[dateKey][slot]) || null;
+        if (entry && entry.name) {
+          const icon = entry.status === "green" ? "✅" : entry.status === "red" ? "🔴" : entry.status === "yellow" ? "🟡" : "▫️";
+          lines.push(`${icon} *${slot}* - ${entry.name}`);
+        } else {
+          lines.push(`⚪ *${slot}* - _Libero_`);
+        }
+      });
+      const text = lines.join("\n");
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          alert("Riepilogo copiato! Incollalo su WhatsApp:\n\n" + text);
+        }).catch(() => alert(text));
+      } else {
+        alert(text);
+      }
+    }
+
+    function openSyncModal() {
+      document.getElementById("sync-modal").classList.remove("hidden");
+    }
+    function closeSyncModal() {
+      document.getElementById("sync-modal").classList.add("hidden");
+    }
+
+    function exportDataFile() {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        clientsList,
+        timeSlots,
+        scheduleData
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "agenda-pt-dati.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function importDataFile(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (parsed.scheduleData) scheduleData = parsed.scheduleData;
+          if (Array.isArray(parsed.clientsList)) clientsList = parsed.clientsList;
+          if (Array.isArray(parsed.timeSlots) && parsed.timeSlots.length > 0) timeSlots = parsed.timeSlots;
+          saveAll();
+          render();
+          closeSyncModal();
+          alert("Dati sincronizzati con successo!");
+        } catch (err) {
+          alert("File non valido. Seleziona il file agenda-pt-dati.json.");
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    // Touch & Mouse Drag-and-Drop
+    let draggedClient = null;
+    let dragGhost = null;
+
+    function startDrag(clientName, clientX, clientY) {
+      draggedClient = clientName;
+      dragGhost = document.createElement("div");
+      dragGhost.id = "drag-ghost";
+      dragGhost.className = "px-3 py-1.5 rounded-xl bg-sky-500 text-slate-950 font-bold text-xs";
+      dragGhost.textContent = clientName;
+      dragGhost.style.left = clientX + "px";
+      dragGhost.style.top = clientY + "px";
+      document.body.appendChild(dragGhost);
+    }
+
+    function moveDrag(clientX, clientY) {
+      if (!dragGhost) return;
+      dragGhost.style.left = clientX + "px";
+      dragGhost.style.top = clientY + "px";
+
+      document.querySelectorAll(".drop-slot").forEach(el => el.classList.remove("drop-target-active"));
+      const target = document.elementFromPoint(clientX, clientY);
+      const slotEl = target ? target.closest(".drop-slot") : null;
+      if (slotEl) {
+        slotEl.classList.add("drop-target-active");
+      }
+    }
+
+    function endDrag(clientX, clientY) {
+      if (!dragGhost) return;
+      dragGhost.remove();
+      dragGhost = null;
+
+      document.querySelectorAll(".drop-slot").forEach(el => el.classList.remove("drop-target-active"));
+      const target = document.elementFromPoint(clientX, clientY);
+      const slotEl = target ? target.closest(".drop-slot") : null;
+      if (slotEl && draggedClient) {
+        const dateKey = slotEl.getAttribute("data-date");
+        const timeSlot = slotEl.getAttribute("data-slot");
+        assignClientToSlot(dateKey, timeSlot, draggedClient);
+      }
+      draggedClient = null;
+    }
+
+    function renderClients() {
+      const container = document.getElementById("clients-list");
+      container.innerHTML = "";
+
+      const banner = document.getElementById("selected-client-banner");
+      if (selectedClientForTap) {
+        banner.classList.remove("hidden");
+        document.getElementById("selected-client-name").textContent = selectedClientForTap;
+      } else {
+        banner.classList.add("hidden");
+      }
+
+      if (clientsList.length === 0) {
+        const emptyMsg = document.createElement("div");
+        emptyMsg.className = "p-2.5 rounded-xl bg-slate-900/90 border border-dashed border-slate-700 text-[11px] text-slate-400 text-center leading-snug";
+        emptyMsg.textContent = "Nessun cliente. Premi + Aggiungi per inserire i tuoi nomi.";
+        container.appendChild(emptyMsg);
+        return;
+      }
+
+      clientsList.forEach(name => {
+        const isSelected = selectedClientForTap === name;
+        const chip = document.createElement("div");
+        chip.className = `client-chip flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold border ${
+          isSelected
+            ? "bg-sky-500 text-slate-950 border-sky-300 shadow-md"
+            : "bg-slate-800/90 hover:bg-slate-700 text-slate-100 border-slate-700"
+        }`;
+
+        const labelSpan = document.createElement("span");
+        labelSpan.className = "truncate";
+        labelSpan.textContent = name;
+        chip.appendChild(labelSpan);
+
+        if (editClientsMode) {
+          const delBtn = document.createElement("button");
+          delBtn.className = "ml-1 w-5 h-5 rounded-full bg-rose-600 text-white text-xs flex items-center justify-center shrink-0";
+          delBtn.textContent = "×";
+          delBtn.onclick = (e) => removeClient(name, e);
+          chip.appendChild(delBtn);
+        } else {
+          const grip = document.createElement("span");
+          grip.className = `text-[10px] ml-1 ${isSelected ? "text-slate-900" : "text-slate-500"}`;
+          grip.textContent = "⋮⋮";
+          chip.appendChild(grip);
+        }
+
+        chip.onclick = () => toggleSelectClientForTap(name);
+
+        let startX = 0, startY = 0, dragging = false;
+        chip.addEventListener("pointerdown", (e) => {
+          if (editClientsMode) return;
+          startX = e.clientX;
+          startY = e.clientY;
+          dragging = false;
+          chip.setPointerCapture(e.pointerId);
+        });
+        chip.addEventListener("pointermove", (e) => {
+          if (!chip.hasPointerCapture(e.pointerId)) return;
+          const dist = Math.hypot(e.clientX - startX, e.clientY - startY);
+          if (!dragging && dist > 8) {
+            dragging = true;
+            startDrag(name, e.clientX, e.clientY);
+          }
+          if (dragging) {
+            moveDrag(e.clientX, e.clientY);
+          }
+        });
+        chip.addEventListener("pointerup", (e) => {
+          if (chip.hasPointerCapture(e.pointerId)) {
+            chip.releasePointerCapture(e.pointerId);
+          }
+          if (dragging) {
+            endDrag(e.clientX, e.clientY);
+            dragging = false;
+          }
+        });
+
+        container.appendChild(chip);
+      });
+    }
+
+    function getStatusCardClasses(status) {
+      switch (status) {
+        case "green":
+          return "bg-emerald-950/85 border-emerald-500 shadow-emerald-950/40";
+        case "red":
+          return "bg-rose-950/85 border-rose-500 shadow-rose-950/40";
+        case "yellow":
+          return "bg-amber-950/85 border-amber-400 shadow-amber-950/40";
+        default:
+          return "bg-slate-800/75 border-slate-700/90";
+      }
+    }
+
+    function getStatusBadge(status) {
+      switch (status) {
+        case "green":
+          return `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold">Lezione fatta</span>`;
+        case "red":
+          return `<span class="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 font-semibold">Abbonamento scaduto</span>`;
+        case "yellow":
+          return `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 border border-amber-400/40 font-semibold">Nuovo abbonamento</span>`;
+        default:
+          return "";
+      }
+    }
+
+    function renderDayTabs(weekDates) {
+      const bar = document.getElementById("day-tabs-bar");
+      bar.innerHTML = "";
+      const todayKey = formatDateKey(new Date());
+
+      weekDates.forEach((d, idx) => {
+        const dKey = formatDateKey(d);
+        const dayEntries = scheduleData[dKey] || {};
+        const filledCount = timeSlots.filter(s => dayEntries[s] && dayEntries[s].name).length;
+        const isSelected = viewMode === "day" && selectedDayIndex === idx;
+        const isToday = dKey === todayKey;
+
+        const btn = document.createElement("button");
+        btn.onclick = () => selectDay(idx);
+        btn.className = `py-1.5 px-1 rounded-xl flex flex-col items-center justify-center border transition ${
+          isSelected
+            ? "bg-sky-500 text-slate-950 border-sky-300 font-bold shadow"
+            : isToday
+            ? "bg-slate-800 text-sky-300 border-sky-500/50 font-semibold"
+            : "bg-slate-800/60 text-slate-300 border-slate-800 hover:bg-slate-800"
+        }`;
+
+        btn.innerHTML = `
+          <span class="text-[11px] uppercase">${DAY_NAMES[idx]}</span>
+          <span class="text-sm font-extrabold leading-tight">${d.getDate()}</span>
+          <span class="text-[10px] ${isSelected ? "text-slate-900 font-bold" : "text-slate-400"}">${filledCount}/${timeSlots.length}</span>
+        `;
+        bar.appendChild(btn);
+      });
+    }
+
+    function render() {
+      const weekDates = getWeekDates(currentMonday);
+      const first = weekDates[0];
+      const last = weekDates[4];
+      const monthNames = ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"];
+      document.getElementById("week-range-label").textContent =
+        `${first.getDate()} ${monthNames[first.getMonth()]} - ${last.getDate()} ${monthNames[last.getMonth()]} ${last.getFullYear()}`;
+
+      renderDayTabs(weekDates);
+      renderClients();
+
+      const container = document.getElementById("schedule-container");
+      container.innerHTML = "";
+
+      if (viewMode === "day") {
+        const d = weekDates[selectedDayIndex];
+        const dateKey = formatDateKey(d);
+
+        const title = document.createElement("div");
+        title.className = "flex items-center justify-between pb-1";
+        title.innerHTML = `
+          <h2 class="text-base font-bold text-white">${FULL_DAY_NAMES[selectedDayIndex]} ${d.getDate()} ${monthNames[d.getMonth()]}</h2>
+          <span class="text-xs text-slate-400">${timeSlots.length} slot disponibili</span>
+        `;
+        container.appendChild(title);
+
+        timeSlots.forEach(slot => {
+          const entry = (scheduleData[dateKey] && scheduleData[dateKey][slot]) || { name: "", status: "none" };
+          const card = document.createElement("div");
+          card.setAttribute("data-date", dateKey);
+          card.setAttribute("data-slot", slot);
+          card.onclick = () => handleSlotClick(dateKey, slot);
+          card.className = `drop-slot rounded-2xl border p-3 transition shadow-sm ${getStatusCardClasses(entry.status)} ${
+            selectedClientForTap ? "ring-2 ring-sky-400/60 cursor-pointer" : ""
+          }`;
+
+          card.innerHTML = `
+            <div class="flex items-center justify-between gap-2 mb-2.5">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="px-2.5 py-1 rounded-lg bg-slate-950/80 text-sky-400 font-mono font-bold text-sm border border-slate-700/80 shrink-0">
+                  ${slot}
+                </span>
+                <div class="min-w-0">
+                  ${
+                    entry.name
+                      ? `<div class="text-base font-extrabold text-white truncate">${entry.name}</div>`
+                      : `<div class="text-xs italic text-slate-400">Trascina qui un cliente...</div>`
+                  }
+                  <div class="mt-0.5">${getStatusBadge(entry.status)}</div>
+                </div>
+              </div>
+              ${
+                entry.name
+                  ? `<button onclick="event.stopPropagation(); clearSlot('${dateKey}', '${slot}')" class="w-7 h-7 rounded-lg bg-slate-900/80 hover:bg-rose-600 text-slate-300 hover:text-white flex items-center justify-center text-sm font-bold border border-slate-700 shrink-0" title="Libera orario">&times;</button>`
+                  : ""
+              }
+            </div>
+
+            <div class="grid grid-cols-4 gap-1.5">
+              <button onclick="event.stopPropagation(); setSlotStatus('${dateKey}', '${slot}', 'green')"
+                class="py-2 rounded-xl text-[11px] font-bold transition active:scale-95 border ${
+                  entry.status === "green"
+                    ? "bg-emerald-500 text-slate-950 border-emerald-300 shadow"
+                    : "bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border-emerald-500/40"
+                }">
+                Fatta
+              </button>
+              <button onclick="event.stopPropagation(); setSlotStatus('${dateKey}', '${slot}', 'red')"
+                class="py-2 rounded-xl text-[11px] font-bold transition active:scale-95 border ${
+                  entry.status === "red"
+                    ? "bg-rose-500 text-white border-rose-300 shadow"
+                    : "bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 border-rose-500/40"
+                }">
+                Scaduto
+              </button>
+              <button onclick="event.stopPropagation(); setSlotStatus('${dateKey}', '${slot}', 'yellow')"
+                class="py-2 rounded-xl text-[11px] font-bold transition active:scale-95 border ${
+                  entry.status === "yellow"
+                    ? "bg-amber-400 text-slate-950 border-amber-200 shadow"
+                    : "bg-amber-400/20 hover:bg-amber-400/35 text-amber-200 border-amber-400/40"
+                }">
+                Nuovo
+              </button>
+              <button onclick="event.stopPropagation(); setSlotStatus('${dateKey}', '${slot}', 'none')"
+                class="py-2 rounded-xl text-[11px] font-semibold bg-slate-900/80 hover:bg-slate-800 text-slate-300 border border-slate-700 active:scale-95">
+                Reset
+              </button>
+            </div>
+          `;
+          container.appendChild(card);
+        });
+      } else {
+        weekDates.forEach((d, idx) => {
+          const dateKey = formatDateKey(d);
+          const dayBlock = document.createElement("div");
+          dayBlock.className = "rounded-2xl bg-slate-800/40 border border-slate-800 p-2.5 space-y-1.5";
+          dayBlock.innerHTML = `<div class="text-xs font-bold text-sky-400 uppercase tracking-wide">${FULL_DAY_NAMES[idx]} ${d.getDate()}/${d.getMonth() + 1}</div>`;
+
+          const grid = document.createElement("div");
+          grid.className = "grid grid-cols-2 sm:grid-cols-3 gap-1.5";
+
+          timeSlots.forEach(slot => {
+            const entry = (scheduleData[dateKey] && scheduleData[dateKey][slot]) || { name: "", status: "none" };
+            const cell = document.createElement("div");
+            cell.setAttribute("data-date", dateKey);
+            cell.setAttribute("data-slot", slot);
+            cell.onclick = () => handleSlotClick(dateKey, slot);
+            cell.className = `drop-slot rounded-xl border p-2 flex flex-col justify-between gap-1.5 ${getStatusCardClasses(entry.status)} ${
+              selectedClientForTap ? "ring-1 ring-sky-400 cursor-pointer" : ""
+            }`;
+
+            cell.innerHTML = `
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[11px] font-mono font-bold text-slate-300">${slot}</span>
+                ${
+                  entry.name
+                    ? `<button onclick="event.stopPropagation(); clearSlot('${dateKey}', '${slot}')" class="text-xs text-slate-400 hover:text-rose-400 font-bold leading-none">&times;</button>`
+                    : ""
+                }
+              </div>
+              <div class="text-xs font-bold truncate ${entry.name ? "text-white" : "text-slate-500 italic"}">
+                ${entry.name || "Libero"}
+              </div>
+              <div class="flex items-center gap-1 pt-0.5">
+                <button onclick="event.stopPropagation(); setSlotStatus('${dateKey}', '${slot}', 'green')" class="h-4 flex-1 rounded bg-emerald-500/80 hover:bg-emerald-400" title="Fatta"></button>
+                <button onclick="event.stopPropagation(); setSlotStatus('${dateKey}', '${slot}', 'red')" class="h-4 flex-1 rounded bg-rose-500/80 hover:bg-rose-400" title="Scaduto"></button>
+                <button onclick="event.stopPropagation(); setSlotStatus('${dateKey}', '${slot}', 'yellow')" class="h-4 flex-1 rounded bg-amber-400/80 hover:bg-amber-300" title="Nuovo"></button>
+                <button onclick="event.stopPropagation(); setSlotStatus('${dateKey}', '${slot}', 'none')" class="h-4 w-5 rounded bg-slate-700 text-[9px] text-slate-300" title="Reset">↺</button>
+              </div>
+            `;
+            grid.appendChild(cell);
+          });
+
+          dayBlock.appendChild(grid);
+          container.appendChild(dayBlock);
+        });
+      }
+    }
+
+    render();
+  </script>
+</body>
+</html>
