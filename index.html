@@ -321,7 +321,7 @@
       </div>
       <div class="pt-2 border-t border-slate-800">
         <p class="text-[11px] text-slate-400">
-          <strong>App su iPhone:</strong> apri <code>agenda-pt.html</code> in Safari → tocca <strong>Condividi</strong> → <strong>Aggiungi a schermata Home</strong>.
+          <strong>App su iPhone:</strong> apri <code>index.html</code> in Safari → tocca <strong>Condividi</strong> → <strong>Aggiungi a schermata Home</strong>.
         </p>
       </div>
     </div>
@@ -671,7 +671,6 @@
           rec.startDate = todayKey;
           rec.priorDone = 0;
           rec.sessionsTotal = modalSelectedSessions;
-          // Reset statuses on future/current entries for this client if desired or start fresh from todayKey
           Object.keys(scheduleData).forEach(dKey => {
             if (dKey >= todayKey && scheduleData[dKey]) {
               Object.keys(scheduleData[dKey]).forEach(slot => {
