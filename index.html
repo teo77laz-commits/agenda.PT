@@ -112,13 +112,13 @@
   <div class="shrink-0 px-3 py-1.5 bg-slate-950/60 border-b border-slate-800/80 flex items-center justify-between gap-2 text-[11px]">
     <div class="flex items-center gap-2.5 overflow-x-auto no-scrollbar">
       <span class="flex items-center gap-1 text-emerald-400 font-medium whitespace-nowrap">
-        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span> Fatta
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span> Fatta (-1)
       </span>
       <span class="flex items-center gap-1 text-amber-300 font-medium whitespace-nowrap">
         <span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span> Non fatta
       </span>
       <span class="flex items-center gap-1 text-fuchsia-300 font-medium whitespace-nowrap">
-        <span class="w-2.5 h-2.5 rounded-full bg-fuchsia-500 inline-block"></span> Ultima seduta
+        <span class="w-2.5 h-2.5 rounded-full bg-fuchsia-500 inline-block"></span> Esaurite / Rinnovo
       </span>
       <span class="flex items-center gap-1 text-rose-400 font-medium whitespace-nowrap">
         <span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span> Scaduto
@@ -159,7 +159,7 @@
       </div>
 
       <div id="clients-list" class="flex-1 min-h-0 independent-scroll space-y-1.5 pr-0.5 pb-16">
-        <!-- Client rows with subscription rendered here -->
+        <!-- Client rows with subscription countdown rendered here -->
       </div>
     </aside>
 
@@ -253,18 +253,18 @@
 
         <div id="sub-edit-extra" class="hidden space-y-2 pt-1 border-t border-slate-800">
           <div class="flex items-center justify-between text-[11px]">
-            <span class="text-slate-400">Sedute già svolte prima dell'app:</span>
+            <span class="text-slate-400">Sedute già fatte prima dell'app:</span>
             <input id="sub-prior-done" type="number" min="0" max="12" value="0"
               class="w-16 px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-center text-xs text-white font-bold" />
           </div>
           <button type="button" onclick="renewSubscriptionFromToday()"
-            class="w-full py-2 px-3 rounded-xl bg-fuchsia-600/20 hover:bg-fuchsia-600/35 text-fuchsia-200 border border-fuchsia-500/40 text-xs font-bold transition">
+            class="w-full py-2 px-3 rounded-xl bg-fuchsia-600/25 hover:bg-fuchsia-600/40 text-fuchsia-200 border border-fuchsia-500/40 text-xs font-bold transition active:scale-95">
             🔄 Rinnova Abbonamento da Oggi (Azzera conteggio)
           </button>
         </div>
 
-        <div id="sub-preview-box" class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-[11px] text-slate-300 space-y-0.5">
-          <!-- Live expiry preview -->
+        <div id="sub-preview-box" class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-[11px] text-slate-300 space-y-1">
+          <!-- Live countdown preview -->
         </div>
       </div>
 
@@ -581,10 +581,6 @@
       return norm;
     }
 
-    /**
-     * Returns all time slots for a specific date: global timeSlots merged with
-     * any custom slot times created on that specific date, sorted chronologically.
-     */
     function getSlotsForDate(dateKey) {
       const set = new Set(timeSlots);
       const dayEntries = scheduleData[dateKey] || {};
@@ -594,6 +590,12 @@
       return Array.from(set).sort((a, b) => parseMinutes(a) - parseMinutes(b));
     }
 
+    /**
+     * Countdown logic:
+     * Starts at sessionsTotal (8 or 12) minus priorDone.
+     * ONLY sessions explicitly marked "green" ("Fatta") from startDate onward decrement remainingSessions!
+     * Scheduled-but-not-yet-done ("none") and "missed" ("Non fatta") do NOT decrement remainingSessions.
+     */
     function computeClientSubscriptionMetrics(client) {
       const sessionsTotal = normalizeSessionsCount(client.sessionsTotal);
       const priorDone = Math.max(0, Math.min(sessionsTotal, parseInt(client.priorDone || 0, 10) || 0));
@@ -618,10 +620,10 @@
         }
       }
 
-      let activeCounter = priorDone;
+      let doneCounter = priorDone;
+      let plannedCounter = priorDone;
       const slotMap = {};
-      let lastSessionDateKey = null;
-      let countedSessions = priorDone;
+      let lastPlannedDateKey = null;
       let missedCount = 0;
 
       for (const occ of occurrences) {
@@ -629,52 +631,66 @@
         if (occ.status === "missed") {
           missedCount++;
           slotMap[key] = {
-            counted: false,
+            isDone: false,
             isMissed: true,
-            sessionNumber: null,
+            remainingAfterThis: Math.max(0, sessionsTotal - doneCounter),
             sessionsTotal,
-            isLastSession: false,
-            isOverLimit: false
+            isZeroReached: doneCounter >= sessionsTotal,
+            isOverLimit: doneCounter > sessionsTotal
           };
           continue;
         }
 
-        activeCounter++;
-        countedSessions = Math.min(sessionsTotal, activeCounter);
-        const isLastSession = activeCounter === sessionsTotal;
-        const isOverLimit = activeCounter > sessionsTotal;
-
-        if (activeCounter <= sessionsTotal) {
-          lastSessionDateKey = occ.dateKey;
+        // Track expected expiry date based on planned non-missed sessions up to sessionsTotal
+        plannedCounter++;
+        if (plannedCounter <= sessionsTotal) {
+          lastPlannedDateKey = occ.dateKey;
         }
 
-        slotMap[key] = {
-          counted: true,
-          isMissed: false,
-          sessionNumber: activeCounter,
-          sessionsTotal,
-          isLastSession,
-          isOverLimit
-        };
+        if (occ.status === "green") {
+          doneCounter++;
+          const remAfter = Math.max(0, sessionsTotal - doneCounter);
+          slotMap[key] = {
+            isDone: true,
+            isMissed: false,
+            doneNumber: doneCounter,
+            remainingAfterThis: remAfter,
+            sessionsTotal,
+            isZeroReached: doneCounter === sessionsTotal,
+            isOverLimit: doneCounter > sessionsTotal
+          };
+        } else {
+          // Scheduled ("none", "yellow", "red") -> does NOT decrement yet
+          const remCurrent = Math.max(0, sessionsTotal - doneCounter);
+          slotMap[key] = {
+            isDone: false,
+            isMissed: false,
+            doneNumber: null,
+            remainingAfterThis: remCurrent,
+            sessionsTotal,
+            isZeroReached: doneCounter >= sessionsTotal,
+            isOverLimit: doneCounter > sessionsTotal
+          };
+        }
       }
 
-      let expiryDateKey = lastSessionDateKey;
+      const completedSessions = doneCounter;
+      const remainingSessions = Math.max(0, sessionsTotal - completedSessions);
+
+      let expiryDateKey = lastPlannedDateKey;
       let isEstimatedExpiry = false;
       if (!expiryDateKey) {
         const baseDt = parseIsoDate(startKey) || new Date();
-        const remaining = Math.max(0, sessionsTotal - countedSessions);
-        const estDays = Math.max(0, remaining * 3);
+        const estDays = Math.max(0, remainingSessions * 3);
         const estDt = new Date(baseDt);
         estDt.setDate(estDt.getDate() + estDays);
         expiryDateKey = formatDateKey(estDt);
         isEstimatedExpiry = true;
       }
 
-      const remainingSessions = Math.max(0, sessionsTotal - countedSessions);
-
       return {
         sessionsTotal,
-        countedSessions,
+        completedSessions,
         remainingSessions,
         missedCount,
         expiryDateKey,
@@ -905,7 +921,6 @@
       const rec = persistClientRecordFromModal(recurringDays);
       if (!rec) return;
 
-      // Ensure each chosen time exists in the schedule slots
       selectedDayKeys.forEach(dIdx => ensureTimeSlotExists(recurringDays[dIdx]));
 
       const startDt = parseIsoDate(rec.startDate) || new Date();
@@ -921,7 +936,7 @@
 
         const cursor = new Date(startDt);
         cursor.setDate(startDt.getDate() + offset);
-        const dayIdx = getInitialDayIndex(cursor); // 0 = Lun ... 6 = Dom
+        const dayIdx = getInitialDayIndex(cursor);
 
         if (recurringDays[dayIdx]) {
           const dKey = formatDateKey(cursor);
@@ -937,7 +952,6 @@
             };
             createdCount++;
           } else if (existing.name === rec.name) {
-            // Already scheduled for this client on this date/time
             createdCount++;
           } else {
             skippedConflictCount++;
@@ -949,12 +963,14 @@
       render(0);
       updateSubscriptionModalPreview();
 
+      const metrics = computeClientSubscriptionMetrics(rec);
       const feedbackEl = document.getElementById("sub-generate-feedback");
       if (feedbackEl) {
         feedbackEl.classList.remove("hidden");
+        const baseMsg = `✅ Generate ${createdCount} sedute • Rimaste: ${metrics.remainingSessions}/${metrics.sessionsTotal} (scalano quando premi "Fatta").`;
         feedbackEl.textContent = skippedConflictCount > 0
-          ? `✅ Inserite/confermate ${createdCount} sedute (${skippedConflictCount} slot già occupati da altri clienti).`
-          : `✅ Inserite/confermate ${createdCount} sedute in agenda!`;
+          ? `${baseMsg} (${skippedConflictCount} slot già occupati).`
+          : baseMsg;
       }
     }
 
@@ -974,8 +990,12 @@
       const expLabel = formatItalianShortDate(metrics.expiryDateKey);
 
       box.innerHTML = `
-        <div>Pacchetto: <strong class="text-sky-300">${modalSelectedSessions} sedute</strong> • Inizio: <strong class="text-white">${formatItalianShortDate(startVal)}</strong></div>
-        <div>Scadenza prevista: <strong class="text-fuchsia-300">${expLabel}</strong> ${metrics.isEstimatedExpiry ? '<span class="text-slate-400">(stima iniziale, si aggiorna con le sedute)</span>' : '<span class="text-emerald-300">(calcolata su ultima seduta)</span>'}</div>
+        <div class="flex items-center justify-between">
+          <span>Pacchetto: <strong class="text-sky-300">${modalSelectedSessions} sedute</strong></span>
+          <span class="text-emerald-300 font-extrabold">Rimaste: ${metrics.remainingSessions}/${modalSelectedSessions}</span>
+        </div>
+        <div>Inizio: <strong class="text-white">${formatItalianShortDate(startVal)}</strong> • Fine prevista: <strong class="text-fuchsia-300">${expLabel}</strong></div>
+        <div class="text-[10px] text-slate-400">Ogni volta che clicchi "Fatta" su uno slot, il contatore scala di 1.</div>
       `;
     }
 
@@ -983,28 +1003,35 @@
       const todayKey = formatDateKey(new Date());
       document.getElementById("sub-start-date").value = todayKey;
       document.getElementById("sub-prior-done").value = 0;
+
       if (editingClientOriginalName) {
         const rec = getClientByName(editingClientOriginalName);
         if (rec) {
           rec.startDate = todayKey;
           rec.priorDone = 0;
           rec.sessionsTotal = modalSelectedSessions;
-          Object.keys(scheduleData).forEach(dKey => {
-            if (dKey >= todayKey && scheduleData[dKey]) {
-              Object.keys(scheduleData[dKey]).forEach(slot => {
-                if (scheduleData[dKey][slot] && scheduleData[dKey][slot].name === rec.name) {
-                  if (scheduleData[dKey][slot].status === "expired") {
-                    scheduleData[dKey][slot].status = "none";
-                  }
-                }
-              });
-            }
-          });
+
+          // Reset any "green" or "red" statuses on today's date so the renewed countdown starts at full 8/8 or 12/12
+          if (scheduleData[todayKey]) {
+            Object.keys(scheduleData[todayKey]).forEach(slot => {
+              const entry = scheduleData[todayKey][slot];
+              if (entry && entry.name === rec.name && (entry.status === "green" || entry.status === "red")) {
+                entry.status = "none";
+              }
+            });
+          }
           saveAll();
           render(0);
         }
       }
+
       updateSubscriptionModalPreview();
+
+      const feedbackEl = document.getElementById("sub-generate-feedback");
+      if (feedbackEl) {
+        feedbackEl.classList.remove("hidden");
+        feedbackEl.textContent = `🔄 Abbonamento rinnovato da oggi! Countdown azzerato: ${modalSelectedSessions}/${modalSelectedSessions} sedute rimaste.`;
+      }
     }
 
     function saveClientSubscription() {
@@ -1055,14 +1082,12 @@
       }
 
       if (scope === "global") {
-        // Replace oldSlot in default timeSlots
         timeSlots = timeSlots.filter(s => s !== oldSlot);
         if (!timeSlots.includes(newSlot)) {
           timeSlots.push(newSlot);
         }
         timeSlots.sort((a, b) => parseMinutes(a) - parseMinutes(b));
 
-        // Move entries across all dates where oldSlot was used and newSlot is free
         Object.keys(scheduleData).forEach(dKey => {
           const dayObj = scheduleData[dKey];
           if (dayObj && dayObj[oldSlot]) {
@@ -1073,7 +1098,6 @@
           }
         });
       } else {
-        // Single day scope
         if (!scheduleData[dateKey]) scheduleData[dateKey] = {};
         const existingTarget = scheduleData[dateKey][newSlot];
         if (existingTarget && existingTarget.name) {
@@ -1600,7 +1624,8 @@
         const isSelected = selectedClientForTap === client.name;
         const expShort = formatItalianShortDate(metrics.expiryDateKey);
         const startShort = formatItalianShortDate(client.startDate);
-        const isLastReached = metrics.countedSessions >= metrics.sessionsTotal;
+        const isExhausted = metrics.remainingSessions === 0;
+        const isLow = metrics.remainingSessions === 1;
         const recDaysKeys = Object.keys(client.recurringDays || {}).map(Number).sort((a, b) => a - b);
         const recBadgeText = recDaysKeys.length > 0
           ? recDaysKeys.map(d => `${DAY_NAMES[d]} ${client.recurringDays[d]}`).join(" • ")
@@ -1610,8 +1635,10 @@
         row.className = `client-chip rounded-xl p-2 border transition ${
           isSelected
             ? "bg-sky-500/20 border-sky-400 shadow-md"
-            : isLastReached
-            ? "bg-fuchsia-950/50 border-fuchsia-500/60 hover:bg-fuchsia-950/70"
+            : isExhausted
+            ? "bg-fuchsia-950/60 border-fuchsia-400/80 hover:bg-fuchsia-950/80"
+            : isLow
+            ? "bg-amber-950/40 border-amber-400/60 hover:bg-amber-950/60"
             : "bg-slate-800/85 hover:bg-slate-800 border-slate-700/90"
         }`;
 
@@ -1660,15 +1687,17 @@
         subLine.innerHTML = `
           <div class="flex items-center justify-between gap-1 text-[10px]">
             <span class="px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 font-bold">
-              ${client.sessionsTotal} sed.
+              Rimaste
             </span>
-            <span class="font-mono font-bold ${isLastReached ? "text-fuchsia-300" : "text-slate-200"}">
-              ${metrics.countedSessions}/${metrics.sessionsTotal}
+            <span class="font-mono text-xs font-extrabold ${
+              isExhausted ? "text-fuchsia-300" : isLow ? "text-amber-300" : "text-emerald-300"
+            }">
+              ${metrics.remainingSessions}/${metrics.sessionsTotal}
             </span>
           </div>
           <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400">
             <span>In: <strong class="text-slate-200">${startShort}</strong></span>
-            <span>Scad: <strong class="${isLastReached ? "text-fuchsia-300" : "text-amber-300"}">${expShort}</strong></span>
+            <span>Fine: <strong class="${isExhausted ? "text-fuchsia-300" : "text-amber-300"}">${expShort}</strong></span>
           </div>
           ${
             recBadgeText
@@ -1740,14 +1769,14 @@
     }
 
     function getSlotVisualClasses(entry, slotInfo) {
-      const isLast = Boolean(slotInfo && slotInfo.info && slotInfo.info.isLastSession);
+      const isZero = Boolean(slotInfo && slotInfo.metrics && slotInfo.metrics.remainingSessions === 0);
       const isOver = Boolean(slotInfo && slotInfo.info && slotInfo.info.isOverLimit);
       const isMissed = entry && entry.status === "missed";
 
       if (entry && entry.status === "red") {
         return "bg-rose-950/85 border-rose-500 shadow-rose-950/40";
       }
-      if (isLast || isOver) {
+      if (isZero || isOver) {
         return "bg-fuchsia-950/90 border-fuchsia-400 ring-2 ring-fuchsia-400/50 shadow-fuchsia-950/50";
       }
       if (isMissed) {
@@ -1766,23 +1795,24 @@
       const badges = [];
       const customDateLabel = entry.customDate ? formatItalianShortDate(entry.customDate) : "";
 
-      if (slotInfo && slotInfo.info) {
+      if (slotInfo && slotInfo.metrics) {
         const { client, metrics, info } = slotInfo;
         const expStr = formatItalianShortDate(metrics.expiryDateKey);
+        const rem = metrics.remainingSessions;
 
-        if (info.isMissed) {
-          badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/50 font-bold">⏭️ Non fatta (Scad. ${expStr})</span>`);
-        } else if (info.isLastSession) {
-          badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded bg-fuchsia-500/30 text-fuchsia-100 border border-fuchsia-300 font-extrabold">🏁 ULTIMA SEDUTA ${info.sessionNumber}/${info.sessionsTotal} • CAMBIO SCHEDA</span>`);
-        } else if (info.isOverLimit) {
-          badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/30 text-rose-200 border border-rose-400 font-extrabold">⚠️ OLTRE ${info.sessionsTotal} SEDUTE • RINNOVO</span>`);
+        if (info && info.isMissed) {
+          badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/50 font-bold">⏭️ Non fatta (non scalata)</span>`);
+        } else if (rem === 0) {
+          badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded bg-fuchsia-500/30 text-fuchsia-100 border border-fuchsia-300 font-extrabold">🏁 0 RIMASTE • RINNOVO / CAMBIO SCHEDA</span>`);
+        } else if (rem === 1) {
+          badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-200 border border-amber-300 font-extrabold">⚡ ULTIMA LEZIONE RIMASTA (1/${client.sessionsTotal})</span>`);
         } else {
-          badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-200 border border-sky-500/30 font-semibold">${client.sessionsTotal} sed. • Seduta ${info.sessionNumber}/${info.sessionsTotal} • Scad. ${expStr}</span>`);
+          badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-200 border border-sky-500/30 font-semibold">Abb. ${client.sessionsTotal} • Fine prev. ${expStr}</span>`);
         }
       }
 
       if (entry.status === "green") {
-        badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold">Fatta</span>`);
+        badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold">Fatta (-1)</span>`);
       } else if (entry.status === "red") {
         badges.push(`<span class="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 font-semibold">Scaduto</span>`);
       } else if (entry.status === "yellow" || customDateLabel) {
@@ -1852,6 +1882,24 @@
           const dateBtnLabel = entry.customDate ? formatItalianShortDate(entry.customDate) : "Data";
           const isDateActive = entry.status === "yellow" || Boolean(entry.customDate);
 
+          // Large remaining sessions box under the time badge
+          let remainingBigBoxHtml = "";
+          if (slotInfo && slotInfo.metrics) {
+            const rem = slotInfo.metrics.remainingSessions;
+            const tot = slotInfo.metrics.sessionsTotal;
+            const boxColor = rem === 0
+              ? "bg-fuchsia-500/25 border-fuchsia-400 text-fuchsia-200"
+              : rem === 1
+              ? "bg-amber-500/25 border-amber-400 text-amber-200"
+              : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300";
+            remainingBigBoxHtml = `
+              <div class="mt-1.5 px-2 py-1 rounded-xl border ${boxColor} flex flex-col items-center justify-center text-center">
+                <span class="text-[9px] font-bold uppercase tracking-wider leading-none opacity-90">Rimaste</span>
+                <span class="text-xl font-black font-mono leading-tight">${rem}<span class="text-xs font-bold opacity-80">/${tot}</span></span>
+              </div>
+            `;
+          }
+
           const card = document.createElement("div");
           card.setAttribute("data-date", dateKey);
           card.setAttribute("data-slot", slot);
@@ -1863,18 +1911,21 @@
           card.innerHTML = `
             <div class="flex items-start justify-between gap-2 mb-2.5">
               <div class="flex items-start gap-2.5 min-w-0">
-                <button type="button" onclick="event.stopPropagation(); openEditSlotTimeModal('${dateKey}', '${slot}')"
-                  title="Tocca per modificare l'orario"
-                  class="px-2.5 py-1 rounded-lg bg-slate-950/90 hover:bg-sky-500/20 text-sky-400 hover:text-sky-200 font-mono font-bold text-sm border border-slate-700/80 hover:border-sky-400 shrink-0 active:scale-95 transition">
-                  ${slot} ✎
-                </button>
-                <div class="min-w-0">
+                <div class="flex flex-col shrink-0">
+                  <button type="button" onclick="event.stopPropagation(); openEditSlotTimeModal('${dateKey}', '${slot}')"
+                    title="Tocca per modificare l'orario"
+                    class="px-2.5 py-1 rounded-lg bg-slate-950/90 hover:bg-sky-500/20 text-sky-400 hover:text-sky-200 font-mono font-bold text-sm border border-slate-700/80 hover:border-sky-400 active:scale-95 transition">
+                    ${slot} ✎
+                  </button>
+                  ${remainingBigBoxHtml}
+                </div>
+                <div class="min-w-0 pt-0.5">
                   ${
                     entry.name
-                      ? `<div class="text-base font-extrabold text-white truncate">${entry.name}</div>`
+                      ? `<div class="text-lg font-extrabold text-white truncate leading-tight">${entry.name}</div>`
                       : `<div class="text-xs italic text-slate-400 mt-1">Tocca un cliente a sinistra e poi qui...</div>`
                   }
-                  <div class="mt-1 flex flex-wrap gap-1">${getStatusAndSubscriptionBadges(entry, slotInfo)}</div>
+                  <div class="mt-1.5 flex flex-wrap gap-1">${getStatusAndSubscriptionBadges(entry, slotInfo)}</div>
                 </div>
               </div>
               ${
@@ -1947,10 +1998,9 @@
           daySlots.forEach(slot => {
             const entry = (scheduleData[dateKey] && scheduleData[dateKey][slot]) || { name: "", status: "none", customDate: "" };
             const slotInfo = entry.name ? getClientSlotInfo(dateKey, slot, entry) : null;
-            const isLast = Boolean(slotInfo && slotInfo.info && slotInfo.info.isLastSession);
-            const countLabel = slotInfo && slotInfo.info && slotInfo.info.sessionNumber
-              ? `${slotInfo.info.sessionNumber}/${slotInfo.info.sessionsTotal}`
-              : (entry.status === "missed" ? "Non fatta" : "");
+            const rem = slotInfo && slotInfo.metrics ? slotInfo.metrics.remainingSessions : null;
+            const tot = slotInfo && slotInfo.metrics ? slotInfo.metrics.sessionsTotal : null;
+            const countLabel = rem !== null ? `Rim: ${rem}/${tot}` : "";
 
             const cell = document.createElement("div");
             cell.setAttribute("data-date", dateKey);
@@ -1966,7 +2016,7 @@
                   class="text-[11px] font-mono font-bold text-sky-300 hover:underline">${slot}</button>
                 ${
                   countLabel
-                    ? `<span class="text-[9px] font-bold px-1 rounded ${isLast ? "bg-fuchsia-500 text-white" : "bg-slate-900/80 text-sky-300"}">${countLabel}</span>`
+                    ? `<span class="text-[10px] font-extrabold px-1.5 py-0.2 rounded ${rem === 0 ? "bg-fuchsia-500 text-white" : "bg-slate-900/90 text-emerald-300"}">${countLabel}</span>`
                     : ""
                 }
                 ${
