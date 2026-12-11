@@ -67,7 +67,7 @@
     }
   </style>
 </head>
-<body class="h-dvh overflow-hidden flex flex-col max-w-5xl mx-auto bg-slate-900 text-slate-100">
+<body class="h-dvh overflow-hidden flex flex-col max-w-6xl mx-auto bg-slate-900 text-slate-100">
 
   <!-- Header -->
   <header class="shrink-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 py-2 flex items-center justify-between gap-2">
@@ -93,6 +93,9 @@
       </button>
       <button onclick="toggleViewMode()" id="view-toggle-btn" class="ml-0.5 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 active:scale-95 text-xs font-semibold text-white shadow">
         Vista Sett.
+      </button>
+      <button onclick="openClosedYearsModal()" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 text-xs font-semibold border border-slate-700 text-emerald-300" title="Report Anni Chiusi">
+        📚
       </button>
       <button onclick="openSlotsModal()" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 text-xs font-semibold border border-slate-700 text-sky-300" title="Gestisci Orari">
         ⏰
@@ -125,6 +128,9 @@
       </span>
     </div>
     <div class="flex items-center gap-1.5 shrink-0">
+      <button onclick="openClosedYearsModal()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 font-medium">
+        Anni chiusi
+      </button>
       <button onclick="openSlotsModal()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 font-medium">
         + Orario
       </button>
@@ -137,38 +143,140 @@
     </div>
   </div>
 
-  <!-- Main Workspace: Two Independent Vertical Scrolling Columns -->
-  <main class="flex-1 min-h-0 flex overflow-hidden">
+  <!-- Main Scrollable Body Containing Two Independent Columns + Bottom Monthly/Annual Ledger -->
+  <div class="flex-1 min-h-0 independent-scroll flex flex-col">
+    <!-- Top Workspace: Two Independent Vertical Scrolling Columns -->
+    <main class="h-[64dvh] min-h-[380px] shrink-0 flex overflow-hidden border-b-2 border-slate-700/80">
 
-    <!-- Left Sidebar: Client Roster with Independent Scroll -->
-    <aside class="w-44 sm:w-60 shrink-0 h-full min-h-0 bg-slate-950/80 border-r border-slate-800 flex flex-col p-2 gap-2">
-      <div class="shrink-0 flex items-center justify-between">
-        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Clienti &amp; Abb.</span>
-        <button onclick="toggleEditClients()" id="edit-clients-btn" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700">
-          Modifica
+      <!-- Left Sidebar: Client Roster with Independent Scroll -->
+      <aside class="w-44 sm:w-60 shrink-0 h-full min-h-0 bg-slate-950/80 border-r border-slate-800 flex flex-col p-2 gap-2">
+        <div class="shrink-0 flex items-center justify-between">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Clienti &amp; Abb.</span>
+          <button onclick="toggleEditClients()" id="edit-clients-btn" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700">
+            Modifica
+          </button>
+        </div>
+
+        <button onclick="openClientSubscriptionModal(null)" class="shrink-0 w-full py-1.5 px-2 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-300 text-xs font-semibold flex items-center justify-center gap-1 active:scale-95">
+          <span>+ Aggiungi Cliente</span>
+        </button>
+
+        <div id="selected-client-banner" class="shrink-0 hidden p-1.5 rounded-lg bg-sky-500/20 border border-sky-400/50 text-[10px] text-sky-200 text-center">
+          Selezionato: <strong id="selected-client-name"></strong><br/>
+          <span class="text-sky-300/80">Tocca uno slot orario</span>
+        </div>
+
+        <div id="clients-list" class="flex-1 min-h-0 independent-scroll space-y-1.5 pr-0.5 pb-12">
+          <!-- Client rows with subscription countdown rendered here -->
+        </div>
+      </aside>
+
+      <!-- Right Content: Daily or Weekly Slots with Independent Scroll -->
+      <section id="schedule-container" class="flex-1 min-w-0 h-full min-h-0 independent-scroll p-2.5 sm:p-4 space-y-2.5 pb-16">
+        <!-- Slots rendered here -->
+      </section>
+
+    </main>
+
+    <!-- Bottom Accounting Slot: Client Rows x Months + Monthly Totals + Grand Total -->
+    <section id="accounting-ledger-section" class="p-3 sm:p-4 bg-slate-950/75 space-y-3">
+      <!-- Populated dynamically by renderAccountingLedger() -->
+    </section>
+  </div>
+
+  <!-- Payment / Deposit / Balance Modal for a Client Subscription -->
+  <div id="payment-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-4 space-y-3.5 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+        <h2 id="pay-modal-title" class="text-sm font-bold text-white flex items-center gap-1.5">💶 Pagamento Abbonamento</h2>
+        <button onclick="closePaymentModal()" class="text-slate-400 hover:text-white text-xl leading-none px-1">&times;</button>
+      </div>
+
+      <div id="pay-modal-client-info" class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-xs text-slate-300 flex items-center justify-between">
+        <!-- Filled by JS -->
+      </div>
+
+      <div class="space-y-1.5">
+        <label class="block text-[11px] font-semibold text-slate-300">Stato Pagamento</label>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button type="button" id="pay-status-unpaid" onclick="selectPaymentModalStatus('unpaid')"
+            class="py-2 px-2 rounded-xl text-[11px] font-bold border transition active:scale-95">
+            Da pagare
+          </button>
+          <button type="button" id="pay-status-deposit" onclick="selectPaymentModalStatus('deposit')"
+            class="py-2 px-2 rounded-xl text-[11px] font-bold border transition active:scale-95">
+            Acconto
+          </button>
+          <button type="button" id="pay-status-paid" onclick="selectPaymentModalStatus('paid')"
+            class="py-2 px-2 rounded-xl text-[11px] font-bold border transition active:scale-95">
+            ✓ Saldato
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div class="space-y-1">
+          <label class="block text-[11px] font-semibold text-slate-300">Totale Abb. (€)</label>
+          <input id="pay-total-amount" type="number" min="0" step="10"
+            oninput="onPaymentAmountInput()"
+            class="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-mono font-bold text-white focus:outline-none focus:border-sky-400" />
+        </div>
+        <div class="space-y-1">
+          <label class="block text-[11px] font-semibold text-slate-300">Versato (€)</label>
+          <input id="pay-paid-amount" type="number" min="0" step="10"
+            oninput="onPaymentAmountInput()"
+            class="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-mono font-bold text-emerald-300 focus:outline-none focus:border-emerald-400" />
+        </div>
+      </div>
+
+      <div class="space-y-1">
+        <label class="block text-[11px] font-semibold text-slate-300">Mese di Contabilizzazione (Anno 01/09/2026 – 31/08/2027)</label>
+        <select id="pay-month-select"
+          class="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white font-semibold focus:outline-none focus:border-sky-400">
+          <!-- Populated by JS -->
+        </select>
+      </div>
+
+      <div class="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+        <button type="button" onclick="markPaymentBalancedWithCheck()"
+          class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-slate-950 text-xs font-extrabold shadow active:scale-95">
+          ✓ Salda Totale
+        </button>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="closePaymentModal()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold">
+            Annulla
+          </button>
+          <button type="button" onclick="savePaymentModal()" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold shadow">
+            Salva
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Closed Years Archive Modal -->
+  <div id="closed-years-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full max-h-[88dvh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="shrink-0 flex items-center justify-between border-b border-slate-800 px-4 py-3">
+        <h2 class="text-sm font-bold text-white flex items-center gap-1.5">📚 Report Anni Lavorativi Chiusi</h2>
+        <button onclick="closeClosedYearsModal()" class="text-slate-400 hover:text-white text-xl leading-none px-1">&times;</button>
+      </div>
+
+      <div id="closed-years-body" class="flex-1 min-h-0 independent-scroll p-4 space-y-3 text-xs">
+        <!-- Populated dynamically -->
+      </div>
+
+      <div class="shrink-0 px-4 py-3 border-t border-slate-800 bg-slate-900 flex items-center justify-between gap-2">
+        <button type="button" onclick="archiveCurrentWorkYearNow()"
+          class="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-400/50 text-[11px] font-bold">
+          📦 Chiudi e Archivia Anno Corrente
+        </button>
+        <button type="button" onclick="closeClosedYearsModal()" class="px-4 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold">
+          Chiudi
         </button>
       </div>
-
-      <button onclick="openClientSubscriptionModal(null)" class="shrink-0 w-full py-1.5 px-2 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-300 text-xs font-semibold flex items-center justify-center gap-1 active:scale-95">
-        <span>+ Aggiungi Cliente</span>
-      </button>
-
-      <div id="selected-client-banner" class="shrink-0 hidden p-1.5 rounded-lg bg-sky-500/20 border border-sky-400/50 text-[10px] text-sky-200 text-center">
-        Selezionato: <strong id="selected-client-name"></strong><br/>
-        <span class="text-sky-300/80">Tocca uno slot orario</span>
-      </div>
-
-      <div id="clients-list" class="flex-1 min-h-0 independent-scroll space-y-1.5 pr-0.5 pb-16">
-        <!-- Client rows with subscription countdown rendered here -->
-      </div>
-    </aside>
-
-    <!-- Right Content: Daily or Weekly Slots with Independent Scroll -->
-    <section id="schedule-container" class="flex-1 min-w-0 h-full min-h-0 independent-scroll p-2.5 sm:p-4 space-y-2.5 pb-20">
-      <!-- Slots rendered here -->
-    </section>
-
-  </main>
+    </div>
+  </div>
 
   <!-- Add / Edit Client Subscription + Recurring Weekly Schedule + Completed Sessions History Modal -->
   <div id="subscription-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
@@ -186,15 +294,15 @@
         </div>
 
         <div class="space-y-1.5">
-          <label class="block text-[11px] font-semibold text-slate-300">Tipo Abbonamento (8 o 12 sedute)</label>
+          <label class="block text-[11px] font-semibold text-slate-300">Tipo Abbonamento (8 sedute = 200 € • 12 sedute = 260 €)</label>
           <div class="grid grid-cols-2 gap-2">
             <button type="button" id="pkg-btn-8" onclick="selectPackageSessions(8)"
               class="py-2 px-3 rounded-xl text-xs font-bold border transition active:scale-95">
-              8 sedute
+              8 sedute (200 €)
             </button>
             <button type="button" id="pkg-btn-12" onclick="selectPackageSessions(12)"
               class="py-2 px-3 rounded-xl text-xs font-bold border transition active:scale-95">
-              12 sedute
+              12 sedute (260 €)
             </button>
           </div>
         </div>
@@ -412,9 +520,29 @@
     const ALLOWED_SESSIONS = [8, 12];
     const DEFAULT_SESSIONS = 8;
 
+    const PRICE_8_SESSIONS = 200;
+    const PRICE_12_SESSIONS = 260;
+
+    // Work year cycle: 1 September 2026 -> 31 August 2027 (advances automatically every Sept 1)
+    const WORK_YEAR_MONTHS = [
+      { key: "09", label: "Set" },
+      { key: "10", label: "Ott" },
+      { key: "11", label: "Nov" },
+      { key: "12", label: "Dic" },
+      { key: "01", label: "Gen" },
+      { key: "02", label: "Feb" },
+      { key: "03", label: "Mar" },
+      { key: "04", label: "Apr" },
+      { key: "05", label: "Mag" },
+      { key: "06", label: "Giu" },
+      { key: "07", label: "Lug" },
+      { key: "08", label: "Ago" }
+    ];
+
     const STORAGE_KEY_DATA = "agenda_pt_schedule_v3";
     const STORAGE_KEY_CLIENTS = "agenda_pt_clients_v5_sub8_12";
     const STORAGE_KEY_SLOTS = "agenda_pt_slots_v1";
+    const STORAGE_KEY_FINANCE = "agenda_pt_finance_v1";
 
     function safeLoad(key, fallback) {
       try {
@@ -438,6 +566,16 @@
     function normalizeSessionsCount(rawVal) {
       const n = parseInt(rawVal, 10);
       return ALLOWED_SESSIONS.includes(n) ? n : DEFAULT_SESSIONS;
+    }
+
+    function getDefaultPriceForSessions(sessionsTotal) {
+      return normalizeSessionsCount(sessionsTotal) === 12 ? PRICE_12_SESSIONS : PRICE_8_SESSIONS;
+    }
+
+    function formatEuro(amount) {
+      const num = Number(amount) || 0;
+      const rounded = Math.round(num * 100) / 100;
+      return Number.isInteger(rounded) ? `${rounded} €` : `${rounded.toFixed(2).replace(".", ",")} €`;
     }
 
     function formatDateKey(date) {
@@ -475,6 +613,33 @@
       return `${DAY_NAMES[dayIdx]} ${dd}/${mm}/${yyyy}`;
     }
 
+    /**
+     * Determines the active work-year cycle (1 Sept YYYY -> 31 Aug YYYY+1).
+     * Base reference starts at 2026-09-01 .. 2027-08-31.
+     */
+    function getActiveWorkYearPeriod(nowDate = new Date()) {
+      const y = nowDate.getFullYear();
+      const m = nowDate.getMonth() + 1; // 1..12
+      const startYear = m >= 9 ? y : y - 1;
+      const effectiveStartYear = Math.max(2026, startYear);
+      const endYear = effectiveStartYear + 1;
+      return {
+        id: `${effectiveStartYear}-${endYear}`,
+        startYear: effectiveStartYear,
+        endYear,
+        startKey: `${effectiveStartYear}-09-01`,
+        endKey: `${endYear}-08-31`,
+        label: `1 Settembre ${effectiveStartYear} – 31 Agosto ${endYear}`
+      };
+    }
+
+    function getMonthYearKeyFromIsoDate(isoDate) {
+      const dt = parseIsoDate(isoDate) || new Date();
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, "0");
+      return `${y}-${m}`;
+    }
+
     function normalizeRecurringDays(rawRec) {
       if (!rawRec || typeof rawRec !== "object") return {};
       const clean = {};
@@ -510,6 +675,23 @@
       };
     }
 
+    function normalizeFinanceState(rawFin) {
+      const activePeriod = getActiveWorkYearPeriod(new Date());
+      const base = {
+        activePeriodId: activePeriod.id,
+        // clientPayments[clientName] = { status: "unpaid"|"deposit"|"paid", totalAmount: number, paidAmount: number, monthKey: "YYYY-MM", monthlyLedger: { "YYYY-MM": number } }
+        clientPayments: {},
+        // closedYears: [ { id, label, closedAt, rows: [...], monthTotals: {...}, grandTotal: number } ]
+        closedYears: []
+      };
+      if (!rawFin || typeof rawFin !== "object") return base;
+      return {
+        activePeriodId: rawFin.activePeriodId || activePeriod.id,
+        clientPayments: rawFin.clientPayments && typeof rawFin.clientPayments === "object" ? rawFin.clientPayments : {},
+        closedYears: Array.isArray(rawFin.closedYears) ? rawFin.closedYears : []
+      };
+    }
+
     let scheduleData = safeLoad(STORAGE_KEY_DATA, {});
     if (!scheduleData || typeof scheduleData !== "object") scheduleData = {};
 
@@ -523,6 +705,8 @@
       safeSave(STORAGE_KEY_SLOTS, timeSlots);
     }
 
+    let financeState = normalizeFinanceState(safeLoad(STORAGE_KEY_FINANCE, null));
+
     let currentMonday = getMonday(new Date());
     let selectedDayIndex = getInitialDayIndex(new Date()); // 0 = Lun ... 6 = Dom
     let viewMode = "day";
@@ -532,6 +716,10 @@
     let editingSlotTimeTarget = null;
     let editingClientOriginalName = null;
     let modalSelectedSessions = DEFAULT_SESSIONS;
+
+    // Payment modal state
+    let editingPaymentClientName = null;
+    let modalSelectedPaymentStatus = "unpaid";
 
     function getMonday(date) {
       const d = new Date(date);
@@ -561,10 +749,422 @@
       safeSave(STORAGE_KEY_DATA, scheduleData);
       safeSave(STORAGE_KEY_CLIENTS, clientsList);
       safeSave(STORAGE_KEY_SLOTS, timeSlots);
+      safeSave(STORAGE_KEY_FINANCE, financeState);
     }
 
     function getClientByName(name) {
       return clientsList.find(c => c.name === name) || null;
+    }
+
+    function getClientPaymentRecord(client) {
+      const defaultTotal = getDefaultPriceForSessions(client.sessionsTotal);
+      const existing = financeState.clientPayments[client.name];
+      const defaultMonth = getMonthYearKeyFromIsoDate(client.startDate || formatDateKey(new Date()));
+
+      if (!existing || typeof existing !== "object") {
+        return {
+          status: "unpaid",
+          totalAmount: defaultTotal,
+          paidAmount: 0,
+          monthKey: defaultMonth,
+          monthlyLedger: {}
+        };
+      }
+
+      const totalAmount = typeof existing.totalAmount === "number" && existing.totalAmount >= 0
+        ? existing.totalAmount
+        : defaultTotal;
+      const paidAmount = typeof existing.paidAmount === "number" && existing.paidAmount >= 0
+        ? existing.paidAmount
+        : 0;
+
+      return {
+        status: existing.status || (paidAmount >= totalAmount && totalAmount > 0 ? "paid" : paidAmount > 0 ? "deposit" : "unpaid"),
+        totalAmount,
+        paidAmount,
+        monthKey: existing.monthKey || defaultMonth,
+        monthlyLedger: existing.monthlyLedger && typeof existing.monthlyLedger === "object" ? { ...existing.monthlyLedger } : {}
+      };
+    }
+
+    function ensureClientPaymentRecord(client) {
+      const rec = getClientPaymentRecord(client);
+      financeState.clientPayments[client.name] = rec;
+      return rec;
+    }
+
+    /**
+     * Automatically archives the previous work year if the current date has moved past Aug 31
+     * of the previously tracked work year.
+     */
+    function checkAutoRolloverWorkYear() {
+      const currentPeriod = getActiveWorkYearPeriod(new Date());
+      if (financeState.activePeriodId && financeState.activePeriodId !== currentPeriod.id) {
+        const prevParts = financeState.activePeriodId.split("-");
+        const prevStartY = parseInt(prevParts[0], 10);
+        const prevEndY = parseInt(prevParts[1], 10);
+        if (!Number.isNaN(prevStartY) && !Number.isNaN(prevEndY)) {
+          const snapshot = buildLedgerSnapshotForPeriod(prevStartY, prevEndY);
+          const alreadySaved = financeState.closedYears.some(y => y.id === snapshot.id);
+          if (!alreadySaved) {
+            financeState.closedYears.unshift(snapshot);
+          }
+          // Reset monthlyLedger for the new work year while keeping client subscription payment status
+          clientsList.forEach(c => {
+            const p = ensureClientPaymentRecord(c);
+            p.monthlyLedger = {};
+            p.monthKey = `${currentPeriod.startYear}-09`;
+          });
+        }
+        financeState.activePeriodId = currentPeriod.id;
+        saveAll();
+      }
+    }
+
+    function getWorkYearMonthColumns(startYear, endYear) {
+      return WORK_YEAR_MONTHS.map(m => {
+        const yearForMonth = parseInt(m.key, 10) >= 9 ? startYear : endYear;
+        return {
+          ymKey: `${yearForMonth}-${m.key}`,
+          label: `${m.label} ${String(yearForMonth).slice(-2)}`
+        };
+      });
+    }
+
+    function buildLedgerSnapshotForPeriod(startYear, endYear) {
+      const cols = getWorkYearMonthColumns(startYear, endYear);
+      const monthTotals = {};
+      cols.forEach(c => { monthTotals[c.ymKey] = 0; });
+
+      const rows = clientsList.map(client => {
+        const pay = getClientPaymentRecord(client);
+        const ledger = pay.monthlyLedger || {};
+        const byMonth = {};
+        let clientAnnualTotal = 0;
+
+        cols.forEach(col => {
+          const val = Number(ledger[col.ymKey] || 0) || 0;
+          byMonth[col.ymKey] = val;
+          monthTotals[col.ymKey] += val;
+          clientAnnualTotal += val;
+        });
+
+        return {
+          clientName: client.name,
+          sessionsTotal: client.sessionsTotal,
+          status: pay.status,
+          paidAmount: pay.paidAmount,
+          totalAmount: pay.totalAmount,
+          byMonth,
+          annualTotal: clientAnnualTotal
+        };
+      });
+
+      let grandTotal = 0;
+      Object.keys(monthTotals).forEach(k => {
+        grandTotal += monthTotals[k];
+      });
+
+      return {
+        id: `${startYear}-${endYear}`,
+        label: `1 Settembre ${startYear} – 31 Agosto ${endYear}`,
+        closedAt: new Date().toISOString().slice(0, 10),
+        cols,
+        rows,
+        monthTotals,
+        grandTotal
+      };
+    }
+
+    function archiveCurrentWorkYearNow() {
+      const period = getActiveWorkYearPeriod(new Date());
+      if (!confirm(`Vuoi chiudere e archiviare il report dell'anno lavorativo ${period.label} nella sezione Anni Chiusi?`)) {
+        return;
+      }
+      const snapshot = buildLedgerSnapshotForPeriod(period.startYear, period.endYear);
+      snapshot.closedAt = formatDateKey(new Date());
+      const idx = financeState.closedYears.findIndex(item => item.id === snapshot.id);
+      if (idx >= 0) {
+        financeState.closedYears[idx] = snapshot;
+      } else {
+        financeState.closedYears.unshift(snapshot);
+      }
+
+      clientsList.forEach(c => {
+        const p = ensureClientPaymentRecord(c);
+        p.monthlyLedger = {};
+        p.status = "unpaid";
+        p.paidAmount = 0;
+        p.totalAmount = getDefaultPriceForSessions(c.sessionsTotal);
+      });
+
+      saveAll();
+      render(0);
+      renderClosedYearsModal();
+      alert(`Report ${period.label} salvato nell'archivio anni chiusi!`);
+    }
+
+    function openClosedYearsModal() {
+      renderClosedYearsModal();
+      document.getElementById("closed-years-modal").classList.remove("hidden");
+    }
+
+    function closeClosedYearsModal() {
+      document.getElementById("closed-years-modal").classList.add("hidden");
+    }
+
+    function renderClosedYearsModal() {
+      const body = document.getElementById("closed-years-body");
+      if (!body) return;
+      const period = getActiveWorkYearPeriod(new Date());
+
+      if (!financeState.closedYears || financeState.closedYears.length === 0) {
+        body.innerHTML = `
+          <div class="p-3 rounded-xl bg-slate-950/90 border border-slate-800 text-slate-300 space-y-1">
+            <div class="font-bold text-emerald-300">Anno lavorativo attivo: ${period.label}</div>
+            <p class="text-slate-400">Non ci sono ancora anni archiviati. Dopo il <strong>31 agosto ${period.endYear}</strong> (o tramite il pulsante qui sotto) il report annuale comparirà qui.</p>
+          </div>
+        `;
+        return;
+      }
+
+      body.innerHTML = financeState.closedYears.map(yr => {
+        const rowsHtml = (yr.rows || []).map(r => `
+          <tr class="border-b border-slate-800/70">
+            <td class="py-1.5 pr-2 font-bold text-white">${r.clientName}</td>
+            <td class="py-1.5 px-2 text-right font-mono font-extrabold text-emerald-300">${formatEuro(r.annualTotal)}</td>
+          </tr>
+        `).join("");
+
+        return `
+          <div class="p-3 rounded-xl bg-slate-950/90 border border-emerald-500/30 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="font-extrabold text-white">${yr.label}</div>
+                <div class="text-[10px] text-slate-400">Archiviato il ${formatItalianShortDate(yr.closedAt)}</div>
+              </div>
+              <span class="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 font-mono text-xs font-black text-emerald-300">
+                Totale: ${formatEuro(yr.grandTotal)}
+              </span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-[11px]">
+                <thead>
+                  <tr class="border-b border-slate-800 text-slate-400">
+                    <th class="py-1 pr-2">Cliente</th>
+                    <th class="py-1 px-2 text-right">Versato Anno</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // Payment Modal Functions
+    function openPaymentModal(clientName) {
+      const client = getClientByName(clientName);
+      if (!client) return;
+
+      editingPaymentClientName = client.name;
+      const pay = ensureClientPaymentRecord(client);
+      const period = getActiveWorkYearPeriod(new Date());
+      const cols = getWorkYearMonthColumns(period.startYear, period.endYear);
+
+      document.getElementById("pay-modal-title").textContent = `💶 Pagamento - ${client.name}`;
+      document.getElementById("pay-modal-client-info").innerHTML = `
+        <span>Abb. <strong>${client.sessionsTotal} sedute</strong> (Default: <strong>${formatEuro(getDefaultPriceForSessions(client.sessionsTotal))}</strong>)</span>
+        <span class="font-mono font-bold text-sky-300">${period.label}</span>
+      `;
+
+      const monthSelect = document.getElementById("pay-month-select");
+      const currentYm = getMonthYearKeyFromIsoDate(formatDateKey(new Date()));
+      const selectedYm = cols.some(c => c.ymKey === pay.monthKey)
+        ? pay.monthKey
+        : (cols.some(c => c.ymKey === currentYm) ? currentYm : cols[0].ymKey);
+
+      monthSelect.innerHTML = cols.map(c => `<option value="${c.ymKey}" ${c.ymKey === selectedYm ? "selected" : ""}>${c.label}</option>`).join("");
+
+      document.getElementById("pay-total-amount").value = pay.totalAmount;
+      document.getElementById("pay-paid-amount").value = pay.paidAmount;
+      selectPaymentModalStatus(pay.status);
+
+      document.getElementById("payment-modal").classList.remove("hidden");
+    }
+
+    function closePaymentModal() {
+      editingPaymentClientName = null;
+      document.getElementById("payment-modal").classList.add("hidden");
+    }
+
+    function selectPaymentModalStatus(status) {
+      modalSelectedPaymentStatus = status;
+      const client = editingPaymentClientName ? getClientByName(editingPaymentClientName) : null;
+      const totalInp = document.getElementById("pay-total-amount");
+      const paidInp = document.getElementById("pay-paid-amount");
+      const defaultTotal = client ? getDefaultPriceForSessions(client.sessionsTotal) : PRICE_8_SESSIONS;
+
+      if (!totalInp.value || Number(totalInp.value) === 0) {
+        totalInp.value = defaultTotal;
+      }
+
+      if (status === "unpaid") {
+        paidInp.value = 0;
+      } else if (status === "paid") {
+        paidInp.value = Number(totalInp.value) > 0 ? Number(totalInp.value) : defaultTotal;
+      } else if (status === "deposit") {
+        const curPaid = Number(paidInp.value) || 0;
+        const curTot = Number(totalInp.value) || defaultTotal;
+        if (curPaid <= 0 || curPaid >= curTot) {
+          paidInp.value = Math.round(curTot / 2);
+        }
+      }
+
+      refreshPaymentStatusButtons();
+    }
+
+    function onPaymentAmountInput() {
+      const totalVal = Math.max(0, Number(document.getElementById("pay-total-amount").value) || 0);
+      const paidVal = Math.max(0, Number(document.getElementById("pay-paid-amount").value) || 0);
+
+      if (paidVal <= 0) {
+        modalSelectedPaymentStatus = "unpaid";
+      } else if (totalVal > 0 && paidVal >= totalVal) {
+        modalSelectedPaymentStatus = "paid";
+      } else {
+        modalSelectedPaymentStatus = "deposit";
+      }
+      refreshPaymentStatusButtons();
+    }
+
+    function refreshPaymentStatusButtons() {
+      const uBtn = document.getElementById("pay-status-unpaid");
+      const dBtn = document.getElementById("pay-status-deposit");
+      const pBtn = document.getElementById("pay-status-paid");
+
+      const baseCls = "py-2 px-2 rounded-xl text-[11px] font-bold border transition active:scale-95 bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700";
+      uBtn.className = modalSelectedPaymentStatus === "unpaid"
+        ? "py-2 px-2 rounded-xl text-[11px] font-bold border transition active:scale-95 bg-rose-500/30 text-rose-200 border-rose-400 shadow"
+        : baseCls;
+      dBtn.className = modalSelectedPaymentStatus === "deposit"
+        ? "py-2 px-2 rounded-xl text-[11px] font-bold border transition active:scale-95 bg-amber-400 text-slate-950 border-amber-200 shadow"
+        : baseCls;
+      pBtn.className = modalSelectedPaymentStatus === "paid"
+        ? "py-2 px-2 rounded-xl text-[11px] font-bold border transition active:scale-95 bg-emerald-500 text-slate-950 border-emerald-200 shadow"
+        : baseCls;
+    }
+
+    function markPaymentBalancedWithCheck() {
+      const client = editingPaymentClientName ? getClientByName(editingPaymentClientName) : null;
+      const defaultTotal = client ? getDefaultPriceForSessions(client.sessionsTotal) : PRICE_8_SESSIONS;
+      const totalInp = document.getElementById("pay-total-amount");
+      const paidInp = document.getElementById("pay-paid-amount");
+      const targetTot = Number(totalInp.value) > 0 ? Number(totalInp.value) : defaultTotal;
+      totalInp.value = targetTot;
+      paidInp.value = targetTot;
+      modalSelectedPaymentStatus = "paid";
+      refreshPaymentStatusButtons();
+      savePaymentModal();
+    }
+
+    function savePaymentModal() {
+      if (!editingPaymentClientName) return;
+      const client = getClientByName(editingPaymentClientName);
+      if (!client) return;
+
+      const defaultTotal = getDefaultPriceForSessions(client.sessionsTotal);
+      const totalAmount = Math.max(0, Number(document.getElementById("pay-total-amount").value) || defaultTotal);
+      let paidAmount = Math.max(0, Number(document.getElementById("pay-paid-amount").value) || 0);
+      const selectedMonth = document.getElementById("pay-month-select").value;
+
+      let status = modalSelectedPaymentStatus;
+      if (status === "paid") {
+        paidAmount = totalAmount;
+      } else if (status === "unpaid") {
+        paidAmount = 0;
+      } else if (status === "deposit") {
+        if (paidAmount >= totalAmount && totalAmount > 0) {
+          status = "paid";
+        } else if (paidAmount <= 0) {
+          status = "unpaid";
+        }
+      }
+
+      const prevRec = ensureClientPaymentRecord(client);
+      const prevPaidForMonth = Number(prevRec.monthlyLedger[selectedMonth] || 0) || 0;
+      const prevTotalPaid = Number(prevRec.paidAmount || 0) || 0;
+      const deltaPaid = paidAmount - prevTotalPaid;
+
+      // Update monthly ledger for selected month
+      const nextMonthVal = Math.max(0, prevPaidForMonth + deltaPaid);
+      if (nextMonthVal > 0) {
+        prevRec.monthlyLedger[selectedMonth] = nextMonthVal;
+      } else {
+        delete prevRec.monthlyLedger[selectedMonth];
+      }
+
+      prevRec.status = status;
+      prevRec.totalAmount = totalAmount;
+      prevRec.paidAmount = paidAmount;
+      prevRec.monthKey = selectedMonth;
+
+      saveAll();
+      closePaymentModal();
+      render(0);
+    }
+
+    function getPaymentBadgeHtml(client, compact = false) {
+      const pay = getClientPaymentRecord(client);
+      if (pay.status === "paid") {
+        return `<button type="button" onclick="event.stopPropagation(); openPaymentModal('${client.name.replace(/'/g, "\\'")}')"
+          class="px-2 py-0.5 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-200 border border-emerald-400/70 text-[10px] font-extrabold transition active:scale-95 inline-flex items-center gap-1">
+          <span>✓ Saldato</span>
+          <span class="font-mono">${formatEuro(pay.paidAmount)}</span>
+        </button>`;
+      }
+      if (pay.status === "deposit") {
+        return `<span class="inline-flex items-center gap-1 flex-wrap">
+          <button type="button" onclick="event.stopPropagation(); openPaymentModal('${client.name.replace(/'/g, "\\'")}')"
+            class="px-2 py-0.5 rounded-lg bg-amber-400/25 hover:bg-amber-400/40 text-amber-200 border border-amber-300/80 text-[10px] font-extrabold transition active:scale-95">
+            ⚡ Acconto ${formatEuro(pay.paidAmount)}/${formatEuro(pay.totalAmount)}
+          </button>
+          <button type="button" title="Segna come saldato" onclick="event.stopPropagation(); quickSettleClient('${client.name.replace(/'/g, "\\'")}')"
+            class="px-1.5 py-0.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-black shadow transition active:scale-95">
+            ✓
+          </button>
+        </span>`;
+      }
+      return `<button type="button" onclick="event.stopPropagation(); openPaymentModal('${client.name.replace(/'/g, "\\'")}')"
+        class="px-2 py-0.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-400/60 text-[10px] font-bold transition active:scale-95">
+        💶 Da pagare (${formatEuro(pay.totalAmount)})
+      </button>`;
+    }
+
+    function quickSettleClient(clientName) {
+      const client = getClientByName(clientName);
+      if (!client) return;
+      const pay = ensureClientPaymentRecord(client);
+      const targetTot = pay.totalAmount > 0 ? pay.totalAmount : getDefaultPriceForSessions(client.sessionsTotal);
+      const residual = Math.max(0, targetTot - (Number(pay.paidAmount) || 0));
+      const period = getActiveWorkYearPeriod(new Date());
+      const cols = getWorkYearMonthColumns(period.startYear, period.endYear);
+      const currentYm = getMonthYearKeyFromIsoDate(formatDateKey(new Date()));
+      const mKey = cols.some(c => c.ymKey === pay.monthKey)
+        ? pay.monthKey
+        : (cols.some(c => c.ymKey === currentYm) ? currentYm : cols[0].ymKey);
+
+      if (residual > 0) {
+        pay.monthlyLedger[mKey] = (Number(pay.monthlyLedger[mKey]) || 0) + residual;
+      }
+      pay.totalAmount = targetTot;
+      pay.paidAmount = targetTot;
+      pay.status = "paid";
+      pay.monthKey = mKey;
+
+      saveAll();
+      render(0);
     }
 
     function parseMinutes(slotStr) {
@@ -912,6 +1512,10 @@
                 }
               });
             });
+            if (financeState.clientPayments[oldName]) {
+              financeState.clientPayments[cleanName] = financeState.clientPayments[oldName];
+              delete financeState.clientPayments[oldName];
+            }
             if (selectedClientForTap === oldName) selectedClientForTap = cleanName;
           }
           editingClientOriginalName = cleanName;
@@ -927,6 +1531,7 @@
         recurringDays
       };
       clientsList.push(newRec);
+      ensureClientPaymentRecord(newRec);
       editingClientOriginalName = cleanName;
       return newRec;
     }
@@ -1067,10 +1672,11 @@
       };
       const metrics = computeClientSubscriptionMetrics(tempClient);
       const expLabel = formatItalianShortDate(metrics.expiryDateKey);
+      const defPrice = getDefaultPriceForSessions(modalSelectedSessions);
 
       box.innerHTML = `
         <div class="flex items-center justify-between">
-          <span>Pacchetto: <strong class="text-sky-300">${modalSelectedSessions} sedute</strong></span>
+          <span>Pacchetto: <strong class="text-sky-300">${modalSelectedSessions} sedute (${formatEuro(defPrice)})</strong></span>
           <span class="text-emerald-300 font-extrabold">Rimaste: ${metrics.remainingSessions}/${modalSelectedSessions}</span>
         </div>
         <div>Inizio: <strong class="text-white">${formatItalianShortDate(startVal)}</strong> • Fine prevista: <strong class="text-fuchsia-300">${expLabel}</strong></div>
@@ -1091,6 +1697,13 @@
           rec.startDate = todayKey;
           rec.priorDone = 0;
           rec.sessionsTotal = modalSelectedSessions;
+
+          // Reset payment status for the new subscription cycle while keeping prior monthly ledger entries
+          const pay = ensureClientPaymentRecord(rec);
+          pay.status = "unpaid";
+          pay.paidAmount = 0;
+          pay.totalAmount = getDefaultPriceForSessions(modalSelectedSessions);
+          pay.monthKey = getMonthYearKeyFromIsoDate(todayKey);
 
           if (scheduleData[todayKey]) {
             Object.keys(scheduleData[todayKey]).forEach(slot => {
@@ -1325,7 +1938,7 @@
         clientsList = clientsList.filter(c => c.name !== name);
         if (selectedClientForTap === name) selectedClientForTap = null;
         saveAll();
-        renderClients();
+        render(0);
       }
     }
 
@@ -1514,7 +2127,8 @@
         exportedAt: new Date().toISOString(),
         clientsList,
         timeSlots,
-        scheduleData
+        scheduleData,
+        financeState
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
@@ -1537,6 +2151,7 @@
             clientsList = parsed.clientsList.map(normalizeClientRecord).filter(c => c.name);
           }
           if (Array.isArray(parsed.timeSlots) && parsed.timeSlots.length > 0) timeSlots = parsed.timeSlots;
+          if (parsed.financeState) financeState = normalizeFinanceState(parsed.financeState);
           saveAll();
           render(0);
           closeSyncModal();
@@ -1701,6 +2316,7 @@
 
       clientsList.forEach(client => {
         const metrics = computeClientSubscriptionMetrics(client);
+        const pay = getClientPaymentRecord(client);
         const isSelected = selectedClientForTap === client.name;
         const expShort = formatItalianShortDate(metrics.expiryDateKey);
         const startShort = formatItalianShortDate(client.startDate);
@@ -1778,6 +2394,13 @@
           <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400">
             <span>In: <strong class="text-slate-200">${startShort}</strong></span>
             <span>Fine: <strong class="${isExhausted ? "text-fuchsia-300" : "text-amber-300"}">${expShort}</strong></span>
+          </div>
+          <div class="flex items-center justify-between gap-1 text-[10px] pt-0.5">
+            <span class="font-bold ${
+              pay.status === "paid" ? "text-emerald-300" : pay.status === "deposit" ? "text-amber-300" : "text-rose-300"
+            }">
+              ${pay.status === "paid" ? "✓ Saldato" : pay.status === "deposit" ? `Acc. ${formatEuro(pay.paidAmount)}` : `Da pag. ${formatEuro(pay.totalAmount)}`}
+            </span>
           </div>
           ${
             recBadgeText
@@ -1979,6 +2602,10 @@
             `;
           }
 
+          const paymentButtonHtml = slotInfo && slotInfo.client
+            ? `<div class="mt-1.5">${getPaymentBadgeHtml(slotInfo.client)}</div>`
+            : "";
+
           const card = document.createElement("div");
           card.setAttribute("data-date", dateKey);
           card.setAttribute("data-slot", slot);
@@ -2004,6 +2631,7 @@
                       ? `<div class="text-lg font-extrabold text-white truncate leading-tight">${entry.name}</div>`
                       : `<div class="text-xs italic text-slate-400 mt-1">Tocca un cliente a sinistra e poi qui...</div>`
                   }
+                  ${paymentButtonHtml}
                   <div class="mt-1.5 flex flex-wrap gap-1">${getStatusAndSubscriptionBadges(entry, slotInfo)}</div>
                 </div>
               </div>
@@ -2079,6 +2707,7 @@
             const rem = slotInfo && slotInfo.metrics ? slotInfo.metrics.remainingSessions : null;
             const tot = slotInfo && slotInfo.metrics ? slotInfo.metrics.sessionsTotal : null;
             const countLabel = rem !== null ? `Rim: ${rem}/${tot}` : "";
+            const payRec = slotInfo && slotInfo.client ? getClientPaymentRecord(slotInfo.client) : null;
 
             const cell = document.createElement("div");
             cell.setAttribute("data-date", dateKey);
@@ -2106,6 +2735,20 @@
               <div class="text-xs font-bold truncate ${entry.name ? "text-white" : "text-slate-500 italic"}">
                 ${entry.name || "Libero"}
               </div>
+              ${
+                payRec
+                  ? `<button type="button" onclick="event.stopPropagation(); openPaymentModal('${slotInfo.client.name.replace(/'/g, "\\'")}')"
+                      class="text-left text-[10px] font-extrabold truncate px-1.5 py-0.5 rounded border ${
+                        payRec.status === "paid"
+                          ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/50"
+                          : payRec.status === "deposit"
+                          ? "bg-amber-400/20 text-amber-200 border-amber-300/60"
+                          : "bg-rose-500/15 text-rose-200 border-rose-400/40"
+                      }">
+                      ${payRec.status === "paid" ? `✓ ${formatEuro(payRec.paidAmount)}` : payRec.status === "deposit" ? `Acc ${formatEuro(payRec.paidAmount)}` : `💶 ${formatEuro(payRec.totalAmount)}`}
+                    </button>`
+                  : ""
+              }
               <div class="flex items-center gap-1 pt-0.5">
                 <button onclick="event.stopPropagation(); setSlotStatus('${dateKey}', '${slot}', 'green')" class="h-4 flex-1 rounded bg-emerald-500/80 hover:bg-emerald-400" title="Fatta"></button>
                 <button onclick="event.stopPropagation(); setSlotStatus('${dateKey}', '${slot}', 'missed')" class="h-4 flex-1 rounded bg-amber-400/80 hover:bg-amber-300 text-[9px] font-bold text-slate-950 flex items-center justify-center" title="Non fatta">⏭</button>
@@ -2140,7 +2783,123 @@
       }
     }
 
+    function renderAccountingLedger() {
+      const section = document.getElementById("accounting-ledger-section");
+      if (!section) return;
+
+      const period = getActiveWorkYearPeriod(new Date());
+      const snapshot = buildLedgerSnapshotForPeriod(period.startYear, period.endYear);
+      const cols = snapshot.cols;
+
+      const headerCellsHtml = cols.map(c => `
+        <th class="py-2 px-2 text-right font-bold text-sky-300 whitespace-nowrap border-b border-slate-800">${c.label}</th>
+      `).join("");
+
+      const clientRowsHtml = snapshot.rows.length > 0
+        ? snapshot.rows.map(r => {
+            const monthCells = cols.map(c => {
+              const v = r.byMonth[c.ymKey] || 0;
+              return `<td class="py-2 px-2 text-right font-mono text-xs whitespace-nowrap border-b border-slate-800/70 ${
+                v > 0 ? "text-emerald-300 font-bold" : "text-slate-500"
+              }">${v > 0 ? formatEuro(v) : "—"}</td>`;
+            }).join("");
+
+            const payBadge = r.status === "paid"
+              ? `<span class="ml-1.5 px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-extrabold">✓</span>`
+              : r.status === "deposit"
+              ? `<span class="ml-1.5 px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-200 border border-amber-400/40 text-[9px] font-extrabold">Acc.</span>`
+              : `<span class="ml-1.5 px-1.5 py-0.2 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[9px] font-bold">Da pag.</span>`;
+
+            return `
+              <tr class="hover:bg-slate-900/60">
+                <td class="sticky left-0 z-10 bg-slate-950 py-2 px-2.5 font-extrabold text-xs text-white whitespace-nowrap border-b border-r border-slate-800/80">
+                  <button type="button" onclick="openPaymentModal('${r.clientName.replace(/'/g, "\\'")}')" class="hover:text-sky-300 text-left">
+                    ${r.clientName}
+                  </button>
+                  ${payBadge}
+                </td>
+                ${monthCells}
+                <td class="py-2 px-2.5 text-right font-mono text-xs font-black text-amber-300 whitespace-nowrap border-b border-l border-slate-800 bg-slate-900/50">
+                  ${formatEuro(r.annualTotal)}
+                </td>
+              </tr>
+            `;
+          }).join("")
+        : `
+          <tr>
+            <td colspan="${cols.length + 2}" class="py-3 px-3 text-center text-xs text-slate-400 italic">
+              Nessun cliente presente. Aggiungi un cliente a sinistra per contabilizzare i versamenti mensili e annuali.
+            </td>
+          </tr>
+        `;
+
+      const monthTotalsCellsHtml = cols.map(c => {
+        const mTot = snapshot.monthTotals[c.ymKey] || 0;
+        return `<td class="py-2.5 px-2 text-right font-mono text-xs font-extrabold whitespace-nowrap border-t-2 border-sky-500/40 ${
+          mTot > 0 ? "text-emerald-300" : "text-slate-400"
+        }">${formatEuro(mTot)}</td>`;
+      }).join("");
+
+      section.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-extrabold text-white flex items-center gap-1.5">
+              💶 Contabilità Clienti • Anno Lavorativo ${period.label}
+            </h2>
+            <p class="text-[11px] text-slate-400">
+              Versamenti per cliente e per mese, totale sotto ogni mese e incasso annuale complessivo (si aggiorna dopo il 31/08/2027).
+            </p>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <div class="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/50 flex items-center gap-2">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-200">Incasso Totale Tutti i Mesi</span>
+              <span id="grand-total-all-months" class="font-mono text-base font-black text-emerald-300">
+                ${formatEuro(snapshot.grandTotal)}
+              </span>
+            </div>
+            <button type="button" onclick="openClosedYearsModal()"
+              class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 text-xs font-bold shrink-0">
+              📚 Anni chiusi (${financeState.closedYears.length})
+            </button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/70 shadow-sm">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-900">
+                <th class="sticky left-0 z-10 bg-slate-900 py-2 px-2.5 text-xs font-extrabold text-slate-200 border-b border-r border-slate-800">
+                  Cliente
+                </th>
+                ${headerCellsHtml}
+                <th class="py-2 px-2.5 text-right text-xs font-extrabold text-amber-300 border-b border-l border-slate-800 bg-slate-900">
+                  Tot. Cliente
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              ${clientRowsHtml}
+            </tbody>
+            <tfoot>
+              <tr class="bg-slate-950/95">
+                <td class="sticky left-0 z-10 bg-slate-950 py-2.5 px-2.5 text-xs font-black text-sky-300 border-t-2 border-r border-sky-500/40 whitespace-nowrap">
+                  Totale Mese
+                </td>
+                ${monthTotalsCellsHtml}
+                <td class="py-2.5 px-2.5 text-right font-mono text-sm font-black text-emerald-300 border-t-2 border-l border-emerald-500/50 bg-emerald-950/30 whitespace-nowrap">
+                  ${formatEuro(snapshot.grandTotal)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      `;
+    }
+
     function render(animateDir = 0) {
+      checkAutoRolloverWorkYear();
+
       const weekDates = getWeekDates(currentMonday);
       const first = weekDates[0];
       const last = weekDates[DAYS_PER_WEEK - 1];
@@ -2151,6 +2910,7 @@
       renderDayTabs(weekDates);
       renderClients();
       renderSchedule(animateDir);
+      renderAccountingLedger();
     }
 
     setupContinuousSwipeNavigation();
