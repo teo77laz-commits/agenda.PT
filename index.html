@@ -170,7 +170,7 @@
 
   </main>
 
-  <!-- Add / Edit Client Subscription + Recurring Weekly Schedule Modal -->
+  <!-- Add / Edit Client Subscription + Recurring Weekly Schedule + Completed Sessions History Modal -->
   <div id="subscription-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
     <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden">
       <div class="shrink-0 flex items-center justify-between border-b border-slate-800 px-4 py-3">
@@ -265,6 +265,11 @@
 
         <div id="sub-preview-box" class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-[11px] text-slate-300 space-y-1">
           <!-- Live countdown preview -->
+        </div>
+
+        <!-- Completed Sessions History Box -->
+        <div id="sub-history-box" class="p-3 rounded-xl bg-slate-950/90 border border-emerald-500/30 space-y-2">
+          <!-- Populated dynamically with all completed sessions from subscription start -->
         </div>
       </div>
 
@@ -460,6 +465,16 @@
       return `${parts[2]}/${parts[1]}`;
     }
 
+    function formatItalianFullDateWithDay(isoDate) {
+      const dt = parseIsoDate(isoDate);
+      if (!dt) return formatItalianShortDate(isoDate);
+      const dayIdx = getInitialDayIndex(dt);
+      const dd = String(dt.getDate()).padStart(2, "0");
+      const mm = String(dt.getMonth() + 1).padStart(2, "0");
+      const yyyy = dt.getFullYear();
+      return `${DAY_NAMES[dayIdx]} ${dd}/${mm}/${yyyy}`;
+    }
+
     function normalizeRecurringDays(rawRec) {
       if (!rawRec || typeof rawRec !== "object") return {};
       const clean = {};
@@ -591,10 +606,10 @@
     }
 
     /**
-     * Countdown logic:
+     * Countdown & completed sessions history logic:
      * Starts at sessionsTotal (8 or 12) minus priorDone.
-     * ONLY sessions explicitly marked "green" ("Fatta") from startDate onward decrement remainingSessions!
-     * Scheduled-but-not-yet-done ("none") and "missed" ("Non fatta") do NOT decrement remainingSessions.
+     * ONLY sessions explicitly marked "green" ("Fatta") from startDate onward decrement remainingSessions
+     * and appear in completedSessionsLog.
      */
     function computeClientSubscriptionMetrics(client) {
       const sessionsTotal = normalizeSessionsCount(client.sessionsTotal);
@@ -614,7 +629,8 @@
             occurrences.push({
               dateKey,
               slot,
-              status: entry.status || "none"
+              status: entry.status || "none",
+              customDate: entry.customDate || ""
             });
           }
         }
@@ -623,6 +639,7 @@
       let doneCounter = priorDone;
       let plannedCounter = priorDone;
       const slotMap = {};
+      const completedSessionsLog = [];
       let lastPlannedDateKey = null;
       let missedCount = 0;
 
@@ -641,7 +658,6 @@
           continue;
         }
 
-        // Track expected expiry date based on planned non-missed sessions up to sessionsTotal
         plannedCounter++;
         if (plannedCounter <= sessionsTotal) {
           lastPlannedDateKey = occ.dateKey;
@@ -650,6 +666,12 @@
         if (occ.status === "green") {
           doneCounter++;
           const remAfter = Math.max(0, sessionsTotal - doneCounter);
+          completedSessionsLog.push({
+            number: doneCounter,
+            dateKey: occ.dateKey,
+            slot: occ.slot,
+            customDate: occ.customDate
+          });
           slotMap[key] = {
             isDone: true,
             isMissed: false,
@@ -660,7 +682,6 @@
             isOverLimit: doneCounter > sessionsTotal
           };
         } else {
-          // Scheduled ("none", "yellow", "red") -> does NOT decrement yet
           const remCurrent = Math.max(0, sessionsTotal - doneCounter);
           slotMap[key] = {
             isDone: false,
@@ -690,11 +711,13 @@
 
       return {
         sessionsTotal,
+        priorDone,
         completedSessions,
         remainingSessions,
         missedCount,
         expiryDateKey,
         isEstimatedExpiry,
+        completedSessionsLog,
         slotMap
       };
     }
@@ -974,6 +997,62 @@
       }
     }
 
+    function renderCompletedSessionsHistoryBox(metrics, startVal) {
+      const historyBox = document.getElementById("sub-history-box");
+      if (!historyBox) return;
+
+      const log = metrics.completedSessionsLog || [];
+      const priorDone = metrics.priorDone || 0;
+      const totalDone = metrics.completedSessions || 0;
+
+      let itemsHtml = "";
+
+      if (priorDone > 0) {
+        itemsHtml += `
+          <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px]">
+            <span class="text-slate-300 font-semibold">Sedute pregresse inserite</span>
+            <span class="px-1.5 py-0.5 rounded bg-slate-800 text-sky-300 font-mono font-bold">+${priorDone}</span>
+          </div>
+        `;
+      }
+
+      if (log.length > 0) {
+        itemsHtml += log.map(item => `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-950/40 border border-emerald-500/25 text-[11px]">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="px-1.5 py-0.5 rounded bg-emerald-500/25 text-emerald-300 font-mono font-extrabold shrink-0">
+                #${item.number}
+              </span>
+              <span class="text-white font-semibold truncate">
+                ${formatItalianFullDateWithDay(item.dateKey)}
+              </span>
+            </div>
+            <span class="font-mono text-sky-300 font-bold shrink-0">${item.slot}</span>
+          </div>
+        `).join("");
+      }
+
+      if (!itemsHtml) {
+        itemsHtml = `
+          <div class="text-[11px] text-slate-400 italic py-1">
+            Nessuna lezione segnata come "Fatta" dal ${formatItalianShortDate(startVal)}.
+          </div>
+        `;
+      }
+
+      historyBox.innerHTML = `
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-bold text-emerald-300 uppercase tracking-wide">✅ Lezioni Fatte dall'Inizio</span>
+          <span class="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-500/40 font-mono text-[11px] font-extrabold text-emerald-200">
+            ${totalDone}/${metrics.sessionsTotal}
+          </span>
+        </div>
+        <div class="max-h-40 overflow-y-auto space-y-1.5 pr-0.5">
+          ${itemsHtml}
+        </div>
+      `;
+    }
+
     function updateSubscriptionModalPreview() {
       const box = document.getElementById("sub-preview-box");
       if (!box) return;
@@ -997,6 +1076,8 @@
         <div>Inizio: <strong class="text-white">${formatItalianShortDate(startVal)}</strong> • Fine prevista: <strong class="text-fuchsia-300">${expLabel}</strong></div>
         <div class="text-[10px] text-slate-400">Ogni volta che clicchi "Fatta" su uno slot, il contatore scala di 1.</div>
       `;
+
+      renderCompletedSessionsHistoryBox(metrics, startVal);
     }
 
     function renewSubscriptionFromToday() {
@@ -1011,7 +1092,6 @@
           rec.priorDone = 0;
           rec.sessionsTotal = modalSelectedSessions;
 
-          // Reset any "green" or "red" statuses on today's date so the renewed countdown starts at full 8/8 or 12/12
           if (scheduleData[todayKey]) {
             Object.keys(scheduleData[todayKey]).forEach(slot => {
               const entry = scheduleData[todayKey][slot];
@@ -1657,7 +1737,7 @@
 
         const cfgBtn = document.createElement("button");
         cfgBtn.type = "button";
-        cfgBtn.title = "Abbonamento e giorni fissi";
+        cfgBtn.title = "Abbonamento, giorni fissi e storico lezioni";
         cfgBtn.className = "px-1.5 py-0.5 rounded bg-slate-900/80 hover:bg-slate-700 text-[10px] border border-slate-700 shrink-0";
         cfgBtn.textContent = "⚙️";
         cfgBtn.onclick = (e) => {
@@ -1882,7 +1962,6 @@
           const dateBtnLabel = entry.customDate ? formatItalianShortDate(entry.customDate) : "Data";
           const isDateActive = entry.status === "yellow" || Boolean(entry.customDate);
 
-          // Large remaining sessions box under the time badge
           let remainingBigBoxHtml = "";
           if (slotInfo && slotInfo.metrics) {
             const rem = slotInfo.metrics.remainingSessions;
@@ -1977,7 +2056,6 @@
           container.appendChild(card);
         });
 
-        // Quick Add New Time Slot button at bottom of day list
         const addSlotBtn = document.createElement("button");
         addSlotBtn.type = "button";
         addSlotBtn.onclick = () => openSlotsModal();
